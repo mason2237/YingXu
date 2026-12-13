@@ -1,7 +1,7 @@
 export class WorkspaceStore extends EventTarget {
   constructor(adapter) {
     super(); this.adapter = adapter; this.filters = {search: '', status: 'all', fileType: '', sortKey: 'name', sortDir: 'asc'};
-    this.summary = {scanId:null,revision:0,counts: {all: 0}}; this.view = {total: 0, ids: []}; this.selectedId = null; this.details = null; this.detailsError = ''; this.loading = false; this.error = ''; this.ticket = 0;this.selectionTicket = 0;
+    this.summary = {scanId:null,revision:0,counts: {all: 0}}; this.view = {total: 0, ids: []}; this.selectedId = null; this.details = null; this.detailsError = ''; this.loading = false; this.mutating = false; this.error = ''; this.ticket = 0;this.selectionTicket = 0;
     adapter.addEventListener('loading', event => this.dispatchEvent(new CustomEvent('loading', {detail: event.detail})));
     adapter.addEventListener('disconnect', event => {this.error = event.detail;this.loading = false;this.ticket++;this.selectionTicket++;this.changed();});
   }
@@ -31,7 +31,9 @@ export class WorkspaceStore extends EventTarget {
     try {if (selectedId) details = await this.adapter.request('review.details', {scanId:summary.scanId,revision:summary.revision,rowId:selectedId});}
     catch (error) {detailsError = error.message;}
     if (ticket !== this.ticket) return;
-    this.summary = summary;this.view = view;this.selectedId = selectedId;this.details = details;this.detailsError = detailsError;this.error = '';this.changed(reset);
+    this.summary = summary;this.view = view;this.selectedId = selectedId;this.details = details;this.detailsError = detailsError;this.error = '';
+    // load and mutate publish once in finally, when controls can be enabled.
+    if (!this.loading) this.changed(reset);
   }
   async select(rowId) {
     if (!this.view.ids.includes(rowId) || this.busy) return;
@@ -51,9 +53,9 @@ export class WorkspaceStore extends EventTarget {
   async mutate(action, extra = {}) {
     if (this.busy) throw new Error('请等待当前任务结束。');
     if (!this.selectedId) throw new Error('请先选择一个视频。');
-    this.loading = true;this.ticket++;this.selectionTicket++;this.dispatchEvent(new Event('busy'));
+    this.mutating = true;this.loading = true;this.ticket++;this.selectionTicket++;this.dispatchEvent(new Event('busy'));
     try {await this.adapter.request(action, this.params({rowId: this.selectedId, ...extra}));await this.refresh();}
-    finally {this.loading = false;this.changed();}
+    finally {this.mutating = false;this.loading = false;this.changed();}
   }
   async rows(offset, limit) {return (await this.adapter.request('review.query', this.params({...this.filters, offset, limit,includeIds:false}))).rows;}
 }

@@ -2,7 +2,8 @@ import {WorkspaceStore} from './store.js';
 import {VirtualFileList, ROW_HEIGHT} from './components/file-list.js';
 import {renderInspector} from './components/inspector.js';
 import {Effects} from './components/upstream-effects.js';
-import {icons, el, iconNode} from './components/icons.js';
+import {icons, el, icon, iconNode} from './components/icons.js';
+import {perform,revealRows,animateOnce} from './components/interaction.js';
 import {bindKeyboardFocus} from '../vendor/design-systems/lens/focus.js';
 import {appearance, bindThemeControls} from './appearance.js';
 import {WorkspaceFeedback, InspectorDrawer} from './components/workspace-feedback.js';
@@ -11,6 +12,9 @@ import {applyPrototypeMode} from './components/prototype-mode.js';
 import {SubtitleQuality} from './components/subtitle-quality.js';
 import {mountIdentity} from './components/media-identity.js';
 import {mountSync} from './components/subtitle-sync.js';
+import {mountTransfers} from './components/transfer-center.js';
+import {mountStudio} from './components/studio.js';
+import {mountCache} from './components/cache-panel.js';
 
 const $ = id => document.getElementById(id);
 const {LocalAdapter} = await import('./local-adapter.js');
@@ -38,12 +42,16 @@ if (electronHost?.kind === 'electron' && !electronHost.prototype) {
     if (store.busy) {toast('当前任务尚未结束，请稍候。',{tone:'error'});return;}
     const files = event.dataTransfer?.files;
     if (files?.length !== 1) {toast('请拖入一个文件夹。',{tone:'error'});return;}
+    if(document.querySelector('dialog[open]'))return;
+    if(transfers && /\.torrent$/i.test(files[0].name)){transfers.drop(files[0]);return;}
+    if(transfers && document.body.dataset.page==='downloads'){toast('请拖入 .torrent 文件。扫描目录请切换到字幕工作台。');return;}
     try {await electronHost.workspace.drop(files[0]);}
     catch {toast('未能读取该文件夹，请使用“选择文件夹”。',{tone:'error'});}
   });
 }
 const effects = new Effects($('glass-toolbar'), $('particles'));
 const feedback = new WorkspaceFeedback(effects), drawer = new InspectorDrawer(effects);
+document.addEventListener('yingxu:workspace-change',()=>feedback.notice.hide({immediate:true}));
 const list = new VirtualFileList(store, $('file-list'), $('list-spacer'), $('list-items'));
 let searchTimer, composing = false, lastScenario = 'scan',localWorkspace = null;
 function toast(message, options) {feedback.toast(message, options);}
@@ -58,9 +66,16 @@ async function mutate(action, params = {}) {
 }
 const dialogs = new LocalWorkspaceDialogs(store, effects, {load: scenario => load(scenario), toast, mutate, feedback});
 function renderDetails() {
-  renderInspector($('inspector-content'), store.details, {error:store.detailsError,retry:() => store.select(store.selectedId),mutate: (action, params) => mutate(action, params).catch(() => {}), candidates: () => dialogs.candidates().catch(error => toast(error.message,{tone:'error'})), copy: copyName,reveal:fileId => adapter.request('file.reveal',{fileId}).catch(error => toast(error.message,{tone:'error'})), online:rowId => localWorkspace?.openSubtitles(rowId), actionsHost: $('inspector-actions'),quality:mountQuality});
+  const previewAfter=store.summary.subtitleCount===1&&store.details?.subtitles[0]?.imported===true;
+  const confirm=async()=>{
+    if(!previewAfter)return mutate('review.confirm').catch(()=>{});
+    try{
+      await store.mutate('review.confirm');
+      if(store.summary.subtitleCount===1)await dialogs.preview();
+    }catch(error){toast(error.message,{tone:'error'});}
+  };
+  renderInspector($('inspector-content'), store.details, {confirm,previewAfter,error:store.detailsError,retry:() => store.select(store.selectedId),mutate: (action, params) => mutate(action, params).catch(() => {}), candidates: () => dialogs.candidates().catch(error => toast(error.message,{tone:'error'})), copy: copyName,reveal:fileId => adapter.request('file.reveal',{fileId}).catch(error => toast(error.message,{tone:'error'})), online:rowId => localWorkspace?.openSubtitles(rowId), actionsHost: $('inspector-actions'),quality:mountQuality});
   mountIdentityHandler();
-  if (store.busy) for (const control of document.querySelectorAll('#inspector button')) if(!control.closest('.subtitle-quality'))control.disabled = true;
   applyPrototypeMode(adapter.state);
 }
 function mountIdentityHandler(){if(store.details&&!store.detailsError)mountIdentity($('inspector-content'),{request:(a,p)=>adapter.request(a,p),context:store.params({rowId:store.details.rowId}),refresh:()=>load('restore')});}
@@ -71,6 +86,7 @@ function updateSummary() {
   if (store.summary.embeddedSatisfiedCount) {const part = el('span','');part.append(iconNode('check'),el('strong','',store.summary.embeddedSatisfiedCount.toLocaleString()),document.createTextNode('个内嵌已满足'));$('overview').append(part);}
   for (const [id, state] of [['count-all','all'], ['count-ready','待整理'], ['count-review','需确认'], ['count-unmatched','未匹配']]) $(id).textContent = counts[state] || 0;
   const folder = adapter.state?.summary || store.summary;
+  document.body.dataset.welcome=String(Boolean(transfers && !folder.folderId && !store.error));
   $('folder-path').textContent = folder.displayPath || (adapter.state?.prototype ? '点击选择文件夹，开始只读扫描' : '可拖入一个本地文件夹');
   $('folder-path').title = folder.displayPath || '';
   $('folder-name').textContent = folder.folderName || '选择包含视频与字幕的文件夹';
@@ -80,7 +96,15 @@ function updateSummary() {
   for (const control of document.querySelectorAll('.collection-tools input,.collection-tools button,.collection-tools select,.list-heading button,.list-heading select')) control.disabled = store.busy;
   $('inspector').inert = store.busy;
   $('file-list').setAttribute('aria-busy',String(store.busy));
-  for (const control of document.querySelectorAll('#inspector button')) if(!control.closest('.subtitle-quality'))control.disabled = store.busy;
+  for(const key of ['name','score']){
+    const control=$('sort-'+key), selected=key===store.filters.sortKey;
+    const up=store.filters.sortDir==='asc';
+    const marker=control.querySelector('[data-icon]'),symbol=selected?(up?'sortUp':'sortDown'):'sort';
+    control.setAttribute('aria-pressed',String(selected));
+    control.title=(selected?(up?'当前升序，点击改为降序':'当前降序，点击改为升序'):'点击升序排列');
+    control.setAttribute('aria-label',(key==='name'?'视频名称':'匹配度')+'，'+control.title);
+    if(marker.dataset.icon!==symbol){marker.dataset.icon=symbol;marker.innerHTML=icon(symbol);}
+  }
   $('list-count').textContent = `${store.view.total.toLocaleString()} / ${(counts.all || 0).toLocaleString()} 个视频`;
   $('footer-status').textContent = store.error ? '读取失败，请检查目录后重新扫描' : store.loading ? '正在处理本地任务…' : !folder.folderId ? '选择文件夹，开始扫描' : folder.needsScan ? folder.finished ? '本批整理已结束，重新扫描可核对文件' : '选项已更新，请重新扫描' : `${counts['需确认'] || 0} 项待确认 · ${counts['存在冲突'] || 0} 项冲突`;
   if (!store.error && !store.loading && !folder.needsScan && folder.embeddedSatisfiedCount) $('footer-status').textContent = `${folder.embeddedSatisfiedCount} 个视频内嵌字幕已满足 · ${counts['需确认'] || 0} 项待确认`;
@@ -114,25 +138,49 @@ function emptyState() {
     $('empty-action').textContent = summary.folderId ? '重新扫描' : '选择文件夹';
   }
   $('empty-action').disabled = store.busy;
+  if(document.body.dataset.welcome==='true'){
+    $('empty-action').prepend(iconNode('folder'));
+    $('empty-title').textContent='整理视频与字幕';
+    $('empty-message').textContent='拖入文件夹自动匹配字幕，预览并确认后才会修改文件。';
+  }
   $('empty-state').dataset.state = store.error ? 'error' : filtered ? 'filtered' : 'empty';
   $('empty-icon').innerHTML = '';
   const symbol = document.createElement('span'); symbol.dataset.icon = store.error ? 'alert' : filtered ? 'search' : 'folder'; $('empty-icon').append(symbol);icons($('empty-icon'));
 }
 store.addEventListener('change', async event => {
+  $('file-list').removeAttribute('data-changing');
   updateSummary(); emptyState(); renderDetails(); await list.update(event.detail?.reset);
   if (store.busy) return;
+  if(event.detail?.reset){
+    $('inspector-content').scrollTop=0;
+    revealRows($('file-list'),'.file-row');
+  }
   document.documentElement.dataset.ready = 'true'; document.documentElement.dataset.loading = 'false';
   if (!store.busy) {feedback.endLoading();feedback.workflow(2);}
 });
-store.addEventListener('selection', () => {updateSummary();renderDetails(); list.draw(true);});
+store.addEventListener('selection', () => {
+  updateSummary();renderDetails();list.draw(true);
+  const host=$('inspector-content');host.scrollTop=0;
+  revealRows(host,':scope > section',8);
+  const meter=$('list-items').querySelector('[aria-selected=true] .score-meter i');
+  if(meter)animateOnce(meter,[{scale:'.22 1'},{scale:'1'}],{duration:340});
+});
 store.addEventListener('error',event => toast(event.detail,{tone:'error'}));
-store.addEventListener('busy', () => {clearTimeout(searchTimer);updateSummary();feedback.startLoading();feedback.workflow(1);$('file-list').setAttribute('aria-busy','true');document.documentElement.dataset.loading = 'true';});
+store.addEventListener('busy', () => {
+  clearTimeout(searchTimer);updateSummary();
+  // A review edit affects the selected row. Keep the surrounding list visible.
+  if(store.mutating){$('file-list').dataset.changing='true';return;}
+  feedback.startLoading();feedback.workflow(1);document.documentElement.dataset.loading = 'true';
+});
 store.addEventListener('loading', event => {$('footer-status').textContent = event.detail.message;feedback.setLoading(event.detail);});
 async function load(scenario = lastScenario) {
   try {
     await store.load(scenario);localWorkspace?.restoreOptions();
     if (store.error) toast(store.error,{tone:'error'});
-    else if (!store.cancelled) {if (scenario !== 'restore') effects.burst(document.querySelector('.folder-symbol'));if (['scan','choose'].includes(scenario)) toast(`扫描完成 · ${store.view.total.toLocaleString()} 个视频`,{tone:'success'});}
+    else if (!store.cancelled && document.body.dataset.page!=='downloads') {
+      if (scenario !== 'restore') effects.burst(document.querySelector('.folder-symbol'));
+      if (['scan','choose'].includes(scenario)) toast(`扫描完成 · ${store.view.total.toLocaleString()} 个视频`,{tone:'success'});
+    }
   } finally {$('file-list').setAttribute('aria-busy','false');if (!store.busy) feedback.endLoading();}
 }
 const filter = patch => store.filter(patch).catch(error => toast(error.message));
@@ -144,18 +192,19 @@ $('extra-filter').addEventListener('change', event => filter({status: event.targ
 $('file-type').addEventListener('change', event => filter({fileType: event.target.value}));
 $('sort-name').addEventListener('click', () => filter({sortKey: 'name', sortDir: store.filters.sortKey === 'name' && store.filters.sortDir === 'asc' ? 'desc' : 'asc'}));
 $('sort-score').addEventListener('click', () => filter({sortKey: 'score', sortDir: store.filters.sortKey === 'score' && store.filters.sortDir === 'asc' ? 'desc' : 'asc'}));
-$('dataset-button').addEventListener('click', () => load('choose'));
+const bindTask=(id,fn)=>$(id).addEventListener('click',event=>perform(event.currentTarget,fn).catch(error=>toast(error.message,{tone:'error'})));
+bindTask('dataset-button', () => load('choose'));
 $('appearance-button').addEventListener('click', event => dialogs.open('appearance',event.currentTarget));
-$('history-button').addEventListener('click', () => dialogs.history().catch(error => toast(error.message)));
-$('preview-button').addEventListener('click', () => dialogs.preview().catch(error => toast(error.message)));
-$('scan-button').addEventListener('click', () => load());
+bindTask('history-button', () => dialogs.history());
+bindTask('preview-button', () => dialogs.preview());
+bindTask('scan-button', () => load());
 $('empty-action').addEventListener('click', () => {if (store.error) load(!store.summary.folderId ? 'choose' : undefined);else if (store.summary.counts.all) filter({search:'',status:'all',fileType:''});else load(store.summary.folderId ? 'scan' : 'choose');});
 function toggleDetails(show) {drawer.toggle(show);}
 $('detail-toggle').addEventListener('click', () => toggleDetails());
 $('close-details').addEventListener('click', () => {drawer.toggle(false);if(innerWidth>1120) $('file-list').focus();});
-$('list-items').addEventListener('dblclick', () => toggleDetails(true));
+list.onInspect = () => {if(!document.querySelector('dialog[open]') && document.body.dataset.page!=='downloads')toggleDetails(true);};
 document.addEventListener('keydown', event => {
-  if (event.isComposing || composing) return;
+  if (document.body.dataset.page==='downloads'||event.isComposing || composing) return;
   const activeDialog = document.querySelector('dialog[open]');
   if (activeDialog) return;
   if (event.ctrlKey && event.key.toLowerCase() === 'f') {event.preventDefault(); $('search-input').focus(); return;}
@@ -167,7 +216,20 @@ document.addEventListener('keydown', event => {
   if (event.key in positions) {event.preventDefault(); const index = Math.max(0,Math.min(store.view.total-1,positions[event.key])); store.select(store.view.ids[index]); list.ensureVisible(index);}
   else if (event.key === 'Enter') {event.preventDefault(); toggleDetails(true);}
 });
-localWorkspace = new LocalWorkspace({adapter,store,dialogs,feedback,load,toast,update:updateSummary});
+const transfers=electronHost?.transfers&&!electronHost.prototype?mountTransfers({
+  adapter,store,load,toast,burst:element=>effects.burst(element),
+  dismissSuccess:()=>{if($('toast').dataset.tone==='success')feedback.notice.hide({immediate:true});}
+}):null;
+if(transfers){mountStudio();mountCache(adapter);}
+async function inspectRow(rowId) {
+  if(!store.view.ids.includes(rowId))await store.filter({search:'',status:'all',fileType:''});
+  const index=store.view.ids.indexOf(rowId);
+  if(index<0)throw new Error('当前扫描中找不到这项视频，请重新检查。');
+  await store.select(rowId);
+  list.ensureVisible(index);
+  if(store.selectedId===rowId)toggleDetails(true);
+}
+localWorkspace = new LocalWorkspace({adapter,store,dialogs,feedback,load,toast,inspectRow,update:updateSummary});
 window.addEventListener('pagehide', () => {feedback.destroy();drawer.destroy();}, {once:true});
 await load('restore');
 if (!store.error && store.summary.lastResultId) await dialogs.showResult(store.summary.lastResultId).catch(error => toast(error.message,{tone:'error'}));

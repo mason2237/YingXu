@@ -9,6 +9,9 @@ from yingxu.desktop.streams import attach_inherited_streams
 
 def main():
     attach_inherited_streams()
+    if '--pair-subtitles' in sys.argv:
+        from yingxu.desktop.pairing import main as pair
+        return pair()
     if '--read-embedded-subtitles' in sys.argv:
         from yingxu.adapters.mediainfo import probe_main
         return probe_main()

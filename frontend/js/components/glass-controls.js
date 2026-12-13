@@ -2,7 +2,7 @@ import {JellyController} from '../../vendor/design-systems/lens/internal/jelly.j
 import {windowInactive,onWindowVisibility} from '../visibility.js';
 
 const OWNED = '.workspace-lens-stage,.filter-lens-stage,.liquid-actions-stage';
-const STRUCTURAL = '.list-heading button,.inspector-heading button';
+const STRUCTURAL = '.list-heading button,.inspector-heading button,.mode-switch button,.dl-tabs button,#transfer-center .text-button,#dl-path,#cache-panel button,.chrome-actions button,.welcome-pair button,.look-left button,button[data-close],#dl-close,#toast-close,#dl-erase,.page-nav button,#preview-prev,#preview-next,#inspector button:not(.primary),.needs-row button,.candidate-card button:disabled';
 
 // Action buttons use glass; table headings and pane controls remain flat.
 // One upstream spring controller covers all remaining controls, including

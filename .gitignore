@@ -37,3 +37,4 @@ Desktop.ini
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+/work/transfer-loopback/

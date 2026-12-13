@@ -4,11 +4,13 @@
 
 拖入文件夹，核对匹配，确认整理。从查找字幕到整理完成，一处看清。
 
-[下载 Windows 版](https://github.com/mason2237/YingXu/releases/download/v0.12.0-rc.2/YingXu-0.12.0-rc.2-windows-x64.zip) · [查看更新](https://github.com/mason2237/YingXu/releases/tag/v0.12.0-rc.2)
+[下载 Windows 版](https://github.com/mason2237/YingXu/releases/download/v1.0.0/YingXu-1.0.0-windows-x64.zip) · [查看更新](https://github.com/mason2237/YingXu/releases/tag/v1.0.0)
 
-适用于 Windows 11 x64 · 0.12.0-rc.2 预发布版
+适用于 Windows 11 x64 · 1.0.0 正式版
 
-匹配更清楚，核对更从容。这次带来字幕检查、按语言补齐、时间调整和本地文本辅助，让整理前的每一步都更有依据。
+在「下载中心」添加网盘分享、磁力链接或种子文件。开启自动字幕后，视频下载完成时会按语言偏好尝试配对。遇到多个候选或已有同名字幕，打开「待处理」再决定。
+
+**字幕已经下载好了？** 在「在线字幕」左侧点「匹配到当前视频」，或在工作台右侧点「选择外挂字幕」。即使视频已有内嵌字幕，也可以添加外挂字幕。[下载与配对指南](docs/DOWNLOAD_CENTER.zh-CN.md)
 
 参考字幕对齐引擎已随包提供；音轨同步需要主动选择本机 FFmpeg。所有调整先预览、再确认，原字幕保留。[查看完整更新说明](release/RELEASE_NOTES.md)。
 
@@ -24,7 +26,7 @@
 
 从文件名提取电影或剧集名称，批量查找合适的字幕。默认优先中英双语，也可以保存自己的语言偏好。
 
-优先使用字幕库，遇到网站验证或无结果时，可切换 SubHD 等备用来源。点击候选旁的「下载字幕」，或打开网站字幕详情后点击「下载右侧页面的字幕」。下载完成后，映序会检查并解压文件。点击「加入工作台」即可核对匹配。网站要求验证码时，请在右侧完成。
+优先使用字幕库，遇到网站验证或无结果时，可切换 SubHD 等备用来源。点击候选旁的「下载字幕」，或打开网站字幕详情后点击「下载右侧页面的字幕」。下载完成后，映序会检查并解压文件。点「匹配到当前视频」即可核对匹配。网站要求验证码时，请在右侧完成。
 
 <img src="docs/images/online-subtitles-dark.png" width="1100" alt="映序在线字幕窗口，使用示例数据">
 
@@ -83,6 +85,8 @@
 当前源码和运行包使用 Electron + Python，已移除 Qt 宿主和回退源码。Python 业务通过小型版本化接口与桌面连接，模型、用例、ports 和适配器独立分层，测试按用途分组，benchmark 独立运行。
 
 原创部分采用 [PolyForm Noncommercial 1.0.0](LICENSE)，允许按许可个人免费使用、学习、修改和非商业性再分发；商业用途须提前取得版权所有者的单独授权。
+
+独立下载引擎 [pan](pan/) 来自 [link-downloader](https://github.com/MoyerZhang-Claude/link-downloader)，适用 [GPLv3](pan/LICENSE)。[构建说明](docs/DOWNLOAD_CENTER_BUILD.md)。
 
 第三方组件保留各自许可和作者署名，见 [NOTICE](NOTICE)、[第三方声明](THIRD_PARTY_NOTICES.md) 和 [依赖说明](docs/DEPENDENCIES.md)。
 

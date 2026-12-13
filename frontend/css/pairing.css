@@ -1,0 +1,89 @@
+/* The subtitle phase belongs to the same transfer card, including on retry. */
+.ui-sounds-row[hidden]{display:none!important}
+.ui-sounds-row{margin-top:6px;padding:10px 0 0;border-top:1px solid var(--line)}
+#dl-message{flex:1;min-width:0}
+.dl-sub-prefs,.dl-sub-prefs label,.sf-line,.sf-track,.sf-track li{display:flex;align-items:center;gap:10px}
+.dl-sub-prefs{margin-left:auto;white-space:nowrap;flex:none}
+.dl-sub-prefs label{font-size:14px;color:var(--ink);font-weight:550;gap:7px}
+#transfer-center #dl-sub-language{width:140px;height:32px;padding:4px 12px 4px 10px;font-size:13px}
+#dl-sub-note{color:var(--blue);font-size:13px;margin:0 0 8px;line-height:1.5}
+#dl-note:has(+#dl-sub-note:not([hidden])){margin-bottom:3px}
+#dl-pending-count{font-size:12px;font-weight:600;padding:0 6px;border-radius:6px;background:var(--surface-hover);color:var(--secondary);font-variant-numeric:tabular-nums}
+#dl-pending-tab.sf-counted #dl-pending-count{color:var(--blue);background:var(--blue-tint)}
+#dl-pending{flex:1;min-height:240px;overflow:auto;scrollbar-gutter:stable;margin-right:-8px;padding:0 3px 6px 0;scroll-padding:5px}
+.sf-group{overflow:clip;background:var(--studio-card);font-size:14px}
+.sf-group+.sf-group{margin-top:12px}
+.sf-group .sf-rows{transition:opacity .16s}
+.sf-group[aria-busy=true] .sf-rows{opacity:.57}
+.sf-group[aria-busy=true] .sf-activity{color:var(--blue)}
+#dl-queue .dl-task[data-pair-stage=pending] .dl-state{color:var(--warning,var(--secondary))}
+#dl-queue .dl-task:is([data-state=paused],[data-state=failed]) .sf-current i:empty:after{animation:none;background:var(--muted)}
+.sf-group-head{position:sticky;top:0;z-index:1;background:color-mix(in srgb,var(--blue) 5%,var(--surface));padding:12px 18px;color:var(--secondary);border-bottom:1px solid var(--line);font-size:13px}
+.sf-group-head strong{font-size:15px;color:var(--ink)}
+.sf-group-head>span:first-child{color:var(--blue);display:flex}
+.sf-group-head svg,.sf-done svg{width:20px;height:20px}
+.sf-done{display:grid;place-items:center;width:50px;height:50px;border-radius:50%;color:var(--success);background:color-mix(in srgb,var(--success) 10%,transparent)}
+.sf-done svg{width:28px;height:28px}
+.sf-strip{margin:11px 0 6px;border-radius:12px;padding:9px 14px 7px;background:color-mix(in srgb,var(--blue) 4%,var(--surface));transition:background .24s}
+.sf-strip[data-stage=matched]{background:color-mix(in srgb,var(--success) 5%,var(--surface))}
+.sf-strip:is([data-stage=pending],[data-stage=failed]){background:color-mix(in srgb,#e8a032 8%,var(--surface))}
+.sf-strip:is([data-stage=cancelled],[data-stage=undone]){background:var(--surface-soft)}
+.sf-track{margin:0;padding:0;list-style:none;gap:0;flex-shrink:0;line-height:1.45;font-size:13px}
+.sf-track:empty{display:none}
+.sf-track li{gap:6px;color:var(--secondary)}
+.sf-track i{width:15px;height:15px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--control-line);position:relative}
+.sf-track li+li:before{content:'';display:block;width:clamp(12px,2vw,28px);height:1px;background:color-mix(in srgb,currentColor 26%,transparent);margin:0 3px 0 9px}
+.sf-track .sf-finished{color:var(--success)}
+.sf-track .sf-finished i{border:0;background:color-mix(in srgb,var(--success) 13%,transparent)}
+.sf-track svg{display:block;width:12px;height:12px;stroke-width:2.5}
+.sf-track .sf-current{color:var(--blue);font-weight:600}
+.sf-current i{border-color:currentColor}
+.sf-current i:empty:after{content:'';background:var(--blue);width:7px;height:7px;border-radius:50%;animation:sf-pulse 1.7s ease-in-out infinite}
+@keyframes sf-pulse{50%{opacity:.55;box-shadow:0 0 0 6px color-mix(in srgb,var(--blue) 15%,transparent)}}
+.sf-current i:not(:empty){border:0}
+.sf-current i:not(:empty) svg{width:16px;height:16px}
+.sf-strip:is([data-stage=failed],[data-stage=pending]) .sf-current{color:var(--warning,var(--secondary))}
+.sf-progress{color:var(--ink);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sf-overview{min-height:32px;flex-wrap:wrap;gap:6px 16px}
+.sf-buttons{gap:5px;margin-left:auto}
+#transfer-center .sf-line button{font-size:13px;min-height:31px;padding:4px 10px}
+#transfer-center .sf-line .text-button{padding-inline:6px}
+.sf-line button svg{width:15px;height:15px}
+.sf-sub{min-height:27px;font-size:13px}
+.sf-sub [aria-expanded=true] svg{transform:rotate(180deg)}
+.sf-details{padding-top:3px}
+.sf-item{padding:14px 20px;color:var(--secondary);overflow-wrap:anywhere}
+.sf-item+.sf-item,.sf-details .sf-item{border-top:1px solid var(--line)}
+.sf-details .sf-item{padding:10px 0}
+.sf-item strong{color:var(--ink);font-size:15px;font-weight:600}
+.sf-filename,.sf-existing,.sf-version,.sf-output{font-size:13px;color:var(--muted)}
+.sf-filename{margin-top:2px}
+.sf-version{flex:none}
+.sf-status{margin-left:auto;white-space:nowrap;font-size:13px}
+.sf-item[data-row-state=matched] :is(.sf-status,.sf-output){color:var(--success)}
+.sf-item:is([data-row-state=failed],[data-row-state=pending]) .sf-status{color:var(--warning,var(--secondary))}
+.sf-existing{margin-top:3px}
+.sf-why{font-weight:500;color:var(--ink);margin:6px 0 1px}
+.sf-rows>.sf-why{padding:14px 20px}
+.sf-options{margin-top:10px}
+#transfer-center .sf-options select{flex:1;min-width:0;max-width:850px;height:35px;padding:5px 30px 5px 10px;font-size:13px;text-overflow:ellipsis}
+.sf-row-actions{margin-top:6px;gap:14px}
+.sf-row-actions button:last-child{color:var(--secondary)}
+.sf-paging{justify-content:center;border-top:1px solid var(--line);padding:8px}
+@media(max-width:1050px){
+  .sf-track li+li:before{width:10px;margin:0 1px 0 6px}
+  .sf-line.sf-overview{column-gap:10px}
+  .sf-progress,.sf-track{font-size:12px}
+  .sf-strip{padding-inline:10px}
+  #transfer-center .sf-line button{padding-inline:6px}
+  #transfer-center .dl-range-tip{display:none}
+}
+@media(max-height:760px){
+  .dl-info{margin-top:5px}
+  #dl-sub-note,#dl-note,.dl-info{font-size:12px}
+  .sf-item{padding-block:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .sf-current i:empty:after{animation:none}
+}
+html[data-reduced=true] .sf-current i:empty:after,html[data-native-hidden=true] .sf-current i:empty:after{animation:none}

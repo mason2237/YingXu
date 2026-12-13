@@ -67,12 +67,13 @@ async function shot(name){const value=await cdp.call('Page.captureScreenshot',{f
   await until(()=>online.evaluate("document.querySelector('#notice').textContent.includes('请在右侧选择')"));
   await remote.evaluate("document.querySelector('#download').click();true");
 
-  await until(()=>online.evaluate("Array.from(document.querySelectorAll('#downloads button')).some(button=>button.textContent==='加入工作台')"),30000);
+  await until(()=>online.evaluate("document.querySelector('#downloads .match-download')?.textContent==='匹配到当前视频'"),30000);
   await online.evaluate("document.querySelector('#downloads').scrollIntoView({block:'center'});true");
   const picture=await online.call('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(output,'subtitle-inbox.png'),Buffer.from(picture.data,'base64'));
   assert.equal(fs.readdirSync(media).length,1);
-  await online.evaluate("Array.from(document.querySelectorAll('#downloads button')).find(button=>button.textContent==='加入工作台').click();true");
+  await online.evaluate("document.querySelector('#downloads .match-download').click();true");
   await until(()=>online.evaluate("document.querySelector('#downloads').innerText.includes('已加入工作台')"));
+  await until(()=>cdp.evaluate("document.querySelector('#inspector-actions button')?.textContent==='确认并预览'"));
   assert.equal(fs.readdirSync(media).length,1);await shot('import-review.png');
   assert.equal(online.errors.length,0,JSON.stringify(online.errors));assert.equal(cdp.errors.length,0,JSON.stringify(cdp.errors));
   const browserUrl=(await fetch(`http://127.0.0.1:${port}/json/version`).then(v=>v.json())).webSocketDebuggerUrl;

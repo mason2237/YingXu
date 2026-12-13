@@ -1,5 +1,6 @@
 import {el, iconNode, badge, language, button} from './icons.js';
 import {stateOf} from '../model.js';
+import {perform} from './interaction.js';
 
 const actionViews = new WeakMap();
 // Keep real buttons stable so Lens bodies/focus survive selection and review.
@@ -8,28 +9,31 @@ function renderActions(host, row, handlers) {
   if (!view) {
     view = {row, handlers};
     const actions = el('div', 'detail-actions');
-    view.main = button('', 'secondary', () => view.row?.state === '需确认' ? view.handlers.mutate('review.confirm') : view.handlers.candidates());
-    view.skip = button('', 'secondary', () => view.handlers.mutate('review.skip', {skipped: view.row?.state !== '已跳过'}));
-    view.online = button('在线查找此视频', 'subtle-button online-current', () => view.handlers.online?.(view.row.rowId), 'search');
+    view.main = button('', 'secondary', () => perform(view.main,()=>view.row?.state === '需确认' ? view.handlers.confirm() : view.handlers.candidates()));
+    view.skip = button('', 'secondary', () => perform(view.skip,()=>view.handlers.mutate('review.skip', {skipped: view.row?.state !== '已跳过'})));
+    view.online = button('在线查找此视频', 'subtle-button online-current', () => perform(view.online,()=>view.handlers.online?.(view.row.rowId)), 'search');
+    view.online.id='inspector-online';
     actions.append(view.main, view.skip, view.online); host.replaceChildren(actions); actionViews.set(host, view);
   }
   view.row = row; view.handlers = handlers; host.hidden = !row;
   for (const control of [view.main, view.skip]) control.disabled = !row;
-  view.online.hidden = !handlers.online || Boolean(row?.embeddedSatisfied);view.online.disabled = !row;
+  view.online.hidden = !handlers.online;view.online.disabled = !row;
   if (!row) return;
   const pending = row.state === '需确认', skipped = row.state === '已跳过';
-  view.main.classList.toggle('primary', pending); view.main.classList.toggle('secondary', !pending);
-  for (const [control, label, symbol] of [[view.main, row.embeddedSatisfied ? '已满足，无需整理' : pending ? '确认匹配' : '更换字幕', row.embeddedSatisfied || pending ? 'check' : 'compare'], [view.skip, skipped ? '恢复审阅' : '跳过', skipped ? 'refresh' : 'minus']]) {
+  const primary=pending||row.embeddedSatisfied||(!row.subtitles.length&&row.importedCandidateCount>0);
+  view.main.classList.toggle('primary', primary); view.main.classList.toggle('secondary', !primary);
+  const mainText=pending?(handlers.previewAfter?'确认并预览':'确认匹配'):row.subtitles.length?'更换字幕':'选择外挂字幕';
+  for (const [control, label, symbol] of [[view.main, mainText, pending ? 'check' : 'pair'], [view.skip, skipped ? '恢复审阅' : '跳过', skipped ? 'undo' : 'minus']]) {
     if (control.dataset.actionLabel !== label) {
       control.dataset.actionLabel = label; control.replaceChildren(iconNode(symbol), document.createTextNode(label));
     }
   }
-  view.main.disabled = Boolean(row.embeddedSatisfied);
+  view.main.title=pending?'只确认当前匹配，确认整理后才会修改文件':'可选择已下载或扫描到的字幕，保留内嵌字幕';
 }
 
-export function renderInspector(host, row, {mutate, candidates, copy, reveal, online, actionsHost, error = '', retry, quality,identity}) {
+export function renderInspector(host, row, {mutate, candidates, copy, reveal, online, actionsHost, error = '', retry, quality,identity,confirm,previewAfter=false}) {
   host.replaceChildren();
-  renderActions(actionsHost, row, {mutate, candidates, online});
+  renderActions(actionsHost, row, {mutate, candidates, online,previewAfter,confirm:confirm||(()=>mutate('review.confirm'))});
   if (!row) {
     const empty = el('div','inspector-empty');
     empty.append(iconNode(error ? 'alert' : 'brand'),el('p','subtle-text',error ? `这项详情暂未载入。${error}` : '选择一个视频，查看字幕和目标名称。'));
@@ -40,23 +44,25 @@ export function renderInspector(host, row, {mutate, candidates, copy, reveal, on
   const state = el('div', 'detail-status'); state.append(badge(stateOf(row)), el('span', '', row.episode)); header.append(state); host.append(header);
   identity?.(host,row);
   if (row.warnings.length) {const warning = el('div', 'notice warning'); warning.style.marginTop = '17px'; warning.append(iconNode('alert'), document.createTextNode(row.warnings[0].message)); host.append(warning);}
+  let embedded;
   if (row.embedded?.status) {
-    const embedded = el('section','detail-section embedded-details');
-    const title = el('div','detail-section-title');title.append(el('h3','',`视频内字幕${row.embedded.tracks.length ? ` · ${row.embedded.tracks.length} 轨` : ''}`));embedded.append(title);
-    embedded.append(el('p','subtle-text',row.embeddedSatisfied ? '内嵌字幕已满足要求，自动通过；无需下载或整理外挂字幕。' : row.embedded.ignored ? '当前已选择继续处理外挂字幕。' : row.embedded.reason));
+    embedded = el('details','detail-section embedded-details');
+    const tracks=row.embedded.tracks;
+    embedded.append(el('summary','',`视频内字幕${tracks.length ? ` · ${tracks.length} 轨` : ''}${row.embeddedSatisfied?' · 语言符合':''}`));
+    embedded.open=!tracks.length&&!row.subtitles.length&&!row.importedCandidateCount;
+    embedded.append(el('p','subtle-text',row.embeddedSatisfied ? '内嵌字幕符合语言要求，也可以另选外挂字幕。' : row.embedded.ignored ? '当前使用外挂字幕，原有轨道已保留。' : row.embedded.reason));
     for (const track of row.embedded.tracks) {
       const card = el('article','subtitle-detail embedded-track');
       const heading = el('header');heading.append(language(track.language),el('span','',row.embedded.acceptedTrackIds.includes(track.trackId) ? '语言符合' : track.ambiguous ? '标注冲突' : '未按此轨通过'));
       card.append(heading,el('p','',track.title || `${track.language} · ${track.codec}`),el('small','subtle-text',[track.codec,track.kind === 'bitmap' ? '图片字幕' : '文字字幕',track.default ? '默认轨' : '',track.forced ? '强制/片段' : '',track.commentary ? '评论字幕' : '',track.languageSource.includes('title') ? '语言参考轨道标题' : ''].filter(Boolean).join(' · ')));
       embedded.append(card);
     }
-    if (row.embedded.satisfied) embedded.append(button(row.embeddedSatisfied ? '语言判断有误，仍需外挂字幕' : '改用已有内嵌字幕','subtle-button',() => mutate('review.embedded',{use:!row.embeddedSatisfied}),row.embeddedSatisfied ? 'compare' : 'check'));
-    embedded.append(el('small','subtle-text',`当前要求：${row.embedded.policyLabel} · 可在扫描选项中调整`));host.append(embedded);
+    embedded.append(el('small','subtle-text',`当前要求：${row.embedded.policyLabel} · 可在扫描选项中调整`));
   }
   const subtitles = el('section', 'detail-section'); const heading = el('div', 'detail-section-title');
   heading.append(el('h3', '', `外挂字幕${row.subtitles.length ? ` · ${row.subtitles.length}` : ''}`));
-  if (!row.embeddedSatisfied) heading.append(button('选择字幕', '', candidates, 'compare'));subtitles.append(heading);
-  if (!row.subtitles.length) subtitles.append(el('p', 'subtle-text', row.embeddedSatisfied ? '已有符合要求的内嵌字幕，不需要外挂。' : row.importedCandidateCount ? `已导入 ${row.importedCandidateCount} 份候选，请点击“选择字幕”核对具体版本。` : '还没有找到合适的字幕。你可以从候选中人工选择。'));
+  if (row.subtitles.length||row.importedCandidateCount) heading.append(button(row.subtitles.length?'查看候选':`已下载 ${row.importedCandidateCount} 份`, 'compare-link', e=>perform(e.currentTarget,candidates), 'compare'));subtitles.append(heading);
+  if (!row.subtitles.length) subtitles.append(el('p', 'subtle-text', row.importedCandidateCount ? '点击「选择外挂字幕」使用已下载的版本。' : row.embeddedSatisfied ? '已有符合要求的内嵌字幕。另选外挂不会修改视频。' : '还没有找到合适的字幕。你可以从候选中人工选择。'));
   for (const sub of row.subtitles) {
     const item = el('article', 'subtitle-detail'); const title = el('header');
     title.append(language(sub.variantLabel || sub.language), el('span', '', sub.imported ? `在线导入 · ${sub.confirmed ? '已核对' : '待核对'}` : sub.manual ? '人工指定' : '自动匹配'));
@@ -68,7 +74,9 @@ export function renderInspector(host, row, {mutate, candidates, copy, reveal, on
     if(quality){const panel=el('div','subtitle-quality');quality(panel,sub);item.append(panel);}
     subtitles.append(item);
   }
+  if(row.embedded?.satisfied&&!row.embeddedSatisfied)subtitles.append(button('改用已有内嵌字幕','subtle-button',()=>mutate('review.embedded',{use:true}),'undo'));
   host.append(subtitles);
+  if(embedded)host.append(embedded);
   const basis = el('section', 'detail-section'); basis.append(el('div', 'detail-section-title')); basis.firstChild.append(el('h3', '', '匹配依据'));
   const list = el('ul', 'basis-list');
   for (const text of row.basis) {const li = el('li'); li.append(iconNode(row.state === '需确认' ? 'alert' : 'check'), document.createTextNode(text)); list.append(li);}

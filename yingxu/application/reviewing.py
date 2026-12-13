@@ -87,7 +87,7 @@ class ReviewData:
                     basis.append(f"升级候选待审阅 · 保留原字幕 {Path(upgrade['original']).name}；新文件单独命名，不覆盖，仍需最终预览确认")
             imported_count = sum(meta["rowIndex"] == index for meta in self.review.imported.values())
             if imported_count:
-                basis.append(f"已导入 {imported_count} 份在线字幕候选；下载来源不证明版本或时间轴一致")
+                basis.append(f"已导入 {imported_count} 份字幕候选，请核对片源和时间轴")
                 basis.append("导入字幕确认整理后放入视频目录，原始下载包保留在暂存区")
             rows[index] = {"rowId":f"video-{index+1}", "video":{"fileId":self.register(row.video),
                 "name":row.video.name, "displayPath":str(row.video), "extension":row.video.suffix.casefold()},
@@ -156,9 +156,13 @@ class ReviewData:
             result["ids"] = [row["rowId"] for row in rows]
         return result
 
-    def candidates(self, index, offset=0, limit=50):
+    def candidates(self, index, offset=0, limit=50, artifact_id=None):
         row = self.review.rows[index]
         candidates = self.review.candidates(index); rows = []
+        if artifact_id is not None:
+            candidates = [item for item in candidates
+                          if (info := self.review.imported.get(path_key(item[0])))
+                          and info.get('artifactId') == artifact_id and info.get('rowIndex') == index]
         # Cache UUIDs must not arbitrarily reorder equal-score versions/languages.
         candidates.sort(key=lambda item: (0, -item[1], item[0].name.casefold())
             if self.review.imported.get(path_key(item[0]), {}).get("rowIndex") == index else (1, 0, ""))
@@ -172,6 +176,8 @@ class ReviewData:
             imported = self.review.imported.get(path_key(path))
             if imported and not other and not current:
                 reason = "在线导入 · " + ("搜索此视频时下载；" if imported["rowIndex"] == index else "来自其他视频搜索；") + "请核对实际文件、集数和片源"
+                if imported.get('operation')=='transfer':
+                    reason = '下载中心 · 请核对剧集、版本与时间轴'
             rows.append({"subtitleId":self.register(path), "name":path.name, "displayPath":str(path),
                 "variantKey":variant.key, "variantLabel":variant.label,
                 "assessment":assessment.dto(),

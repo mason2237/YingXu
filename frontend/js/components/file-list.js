@@ -9,7 +9,15 @@ export class VirtualFileList {
     viewport.addEventListener('scroll', () => {
       if (!this.raf) this.raf = requestAnimationFrame(() => {this.raf = 0; this.draw();});
     });
-    items.addEventListener('click', event => {const row = event.target.closest('[data-row-id]'); if (row) {viewport.focus({preventScroll: true}); store.select(row.dataset.rowId);}});
+    items.addEventListener('click', async event => {
+      const row = event.target.closest('[data-row-id]');
+      if (!row || store.busy) return;
+      const open = event.target.closest('.row-arrow') || event.detail === 2;
+      viewport.focus({preventScroll: true});
+      const rowId = row.dataset.rowId;
+      if (rowId !== store.selectedId || !store.details) await store.select(rowId);
+      if (open && !store.busy && rowId === store.selectedId && row.isConnected) this.onInspect?.();
+    });
     this.resize = new ResizeObserver(() => this.draw(true)); this.resize.observe(viewport);
   }
   update(reset = false) {
@@ -87,7 +95,7 @@ export class VirtualFileList {
       if (row.embeddedSatisfied) {
         const accepted = row.embedded.tracks.filter(track => row.embedded.acceptedTrackIds.includes(track.trackId));
         accepted.slice(0,2).forEach(track => subtitle.append(language(track.language)));
-        subtitle.append(el('span','subtitle-summary','视频内字幕 · 已满足语言要求'));
+        subtitle.append(el('span','subtitle-summary',row.importedCandidateCount?`内嵌已满足 · 可选 ${row.importedCandidateCount} 份已下载字幕`:'视频内字幕 · 已满足语言要求'));
       } else if (row.subtitles.length) {
         row.subtitles.forEach(sub => subtitle.append(language(sub.language)));
         const count = row.matchCount ?? row.subtitles.length;
@@ -95,10 +103,12 @@ export class VirtualFileList {
       } else subtitle.append(el('span', 'subtitle-summary', '尚未关联字幕'));
       names.append(title, subtitle); copy.append(iconNode('video', 'file-icon'), names);
       const score = el('div', 'match-score'); score.setAttribute('role', 'gridcell');
-      if (row.embeddedSatisfied) {score.textContent = '语言符合';score.title = '已有内嵌字幕，无需文件名匹配或外挂整理';}
+      if (row.embeddedSatisfied) {score.textContent = '语言符合';score.title = '已有内嵌字幕，可在匹配详情中另选外挂字幕';}
       else if (row.subtitles.length) {const value = Math.round(row.subtitles[0].score * 100); score.textContent = `${value}%`; const meter = el('div', 'score-meter'); const bar = el('i'); bar.style.width = `${value}%`; meter.append(bar); score.append(meter);} else score.textContent = '—';
       const status = el('div'); status.setAttribute('role', 'gridcell'); status.append(badge(stateOf(row)));
-      item.append(copy, score, status, iconNode('arrow', 'row-arrow'));
+      const arrow = iconNode('arrow', 'row-arrow');
+      arrow.title = '查看匹配详情  Enter';
+      item.append(copy, score, status, arrow);
       return item;
   }
   ensureVisible(index) {

@@ -3,6 +3,7 @@ import {createOpticalProgress} from '../../vendor/design-systems/lens/optical-co
 import {modal} from '../../vendor/design-systems/modal.js';
 import {iconNode} from './icons.js';
 import {LensRuntime} from './lens-runtime.js';
+import {reveal} from './interaction.js';
 
 const $ = id => document.getElementById(id);
 function progressArtwork(ctx,{width,height,dpr}) {
@@ -73,9 +74,16 @@ export class InspectorDrawer {
   toggle(show) {
     if (this.media.matches) {
       const next = show ?? !this.dialog.open;
+      if (next === this.dialog.open) return;
       if (next) {this.dialog.append(this.inspector);$('review-body').classList.add('details-open');this.modal.open();this.inspector.querySelector('button')?.focus({preventScroll:true});}
       else this.modal.close();
-    } else $('review-body').classList.toggle('details-hidden',show === undefined ? !$('review-body').classList.contains('details-hidden') : !show);
+    } else {
+      const hidden=$('review-body').classList.contains('details-hidden');
+      const next=show ?? hidden;
+      $('review-body').classList.toggle('details-hidden',!next);
+      if(next && hidden) reveal(this.inspector,14);
+      else if(next && show) this.inspector.querySelector('button')?.focus({preventScroll:true});
+    }
     this.sync();
   }
   destroy() {this.media.removeEventListener('change',this.onResize);if (this.dialog.open) this.dialog.close();this.anchor.after(this.inspector);}

@@ -21,11 +21,14 @@ from ..domain.matching import check_cancelled
 
 
 class LocalSubtitleArtifacts:
-    def __init__(self, root):
+    def __init__(self, root, *, recover=True):
         self.root = Path(root).absolute()
         self.root.mkdir(parents=True, exist_ok=True)
         private_path(self.root, self.root)
         self.lock = RLock()
+        # A transfer worker reads ready receipts while the desktop owns active downloads.
+        if not recover:
+            return
         # Restart records a stopped external effect; it never resumes networking.
         for record in self.list():
             if record['status'] in {'receiving', 'downloading', 'preparing'}:
@@ -89,6 +92,47 @@ class LocalSubtitleArtifacts:
             raise ValueError('下载大小超过 64 MiB。')
         if offer.get('mime', '').split(';')[0] in {'text/html','application/xhtml+xml','application/x-msdownload','application/x-executable'}:
             raise ValueError('网页或程序不能作为字幕下载。')
+        return self._allocate(offer,association,url,blob,browser_transfer)
+
+    def receive_local(self, token, stop):
+        """Only read the single-use drop box written by the desktop main process."""
+        if len(token)!=32 or any(c not in '0123456789abcdef' for c in token):
+            raise ValueError('导入凭证无效。')
+        directory=private_path(self.root/'.transfers'/token,self.root)
+        parts=list(directory.iterdir())
+        if not 1<=len(parts)<=100:
+            raise ValueError('每批可导入 1 至 100 个文件。')
+        budget={'bytes':32*1024*1024,'files':200}
+        total=0
+        records=[]
+        try:
+            for part in parts:
+                check_cancelled(stop)
+                private_path(part,directory)
+                if not part.name.isdecimal() or not part.is_dir():
+                    raise ValueError('导入目录异常。')
+                path,=part.iterdir()
+                private_path(path,directory)
+                size=path.stat().st_size
+                total+=size
+                if not path.is_file() or not 0<size<=MAX_DOWNLOAD_BYTES or total>128*1024*1024:
+                    raise ValueError('字幕文件或批次过大。')
+                inspect_download(path)
+                name=safe_filename(path.name)
+                association={'provider':'transfer','video':'下载中心','taskId':token}
+                record=self._allocate({'name':name,'page':'','total':size,'offerId':uuid4().hex},
+                                      association,'',False,False)
+                records.append(record)
+                path.rename(self.path(record['id']))
+                self.prepare(record['id'],stop,budget=budget)
+            return [self.get(record['id']) for record in records]
+        except Exception:
+            for record in records:
+                self.update(record['id'],status='interrupted',message='导入未完成，原下载保留。')
+                self.discard(record['id'],[])
+            raise
+
+    def _allocate(self,offer,association,url,blob,browser_transfer):
         with self.lock:
             records = self.list()
             if sum(row['status']!='compacted' for row in records) >= 128 or len(records)>=10000:
@@ -156,10 +200,10 @@ class LocalSubtitleArtifacts:
         self.update(identifier, digest=value, status='preparing')
         return value
 
-    def prepare(self, identifier, stop):
+    def prepare(self, identifier, stop, *, budget=None):
         path = self.path(identifier)
         before = self.verify(identifier)
-        files, warnings = prepare_download(path, self.root, file_mark(path), should_stop=stop)
+        files, warnings = prepare_download(path, self.root, file_mark(path), should_stop=stop,budget=budget)
         outputs = []
         for item in files:
             check_cancelled(stop)
@@ -223,7 +267,13 @@ class LocalSubtitleArtifacts:
         cutoff=(time() if now is None else now)-30*86400
         return any(row['imported'] and row['status']=='ready' and 0<row.get('createdAt',0)<cutoff for row in self.list())
 
-    def compact(self, identifier, protected, stop=lambda:False):
+    def payloads(self, record):
+        identifier=record['id']
+        yield self.path(identifier),record.get('digest')
+        for item in record['prepared']:
+            yield self.directory(identifier)/item['relative'],item['digest']
+
+    def compact(self, identifier, protected, stop=lambda:False, *, approved=None):
         """Remove only verified, unreferenced payloads; retain directory identities.
 
         Undo may require an empty prepared directory with its original file ID.
@@ -235,8 +285,7 @@ class LocalSubtitleArtifacts:
         if not record['imported'] or record['status'] not in {'ready','compacted'}:
             raise ProtocolError('CACHE_IN_USE','只有已完成导入的缓存可以释放可回收文件。')
         pinned={os.path.normcase(os.path.abspath(path)) for path in protected}
-        candidates=[(self.path(identifier),record.get('digest'))]
-        candidates += [(self.directory(identifier)/item['relative'],item['digest']) for item in record['prepared']]
+        candidates=list(self.payloads(record))
         released=0;kept=0
         for path,expected in candidates:
             check_cancelled(stop)
@@ -244,6 +293,8 @@ class LocalSubtitleArtifacts:
             if os.path.normcase(os.path.abspath(path)) in pinned:
                 kept+=1;continue
             private_path(path,self.directory(identifier))
+            if approved is not None and (path not in approved or approved[path] != cache_stamp(path)):
+                kept+=1;continue
             if os.name=='nt':
                 with WindowsFile(path,delete=True) as handle:
                     version=handle.version(should_stop=stop)
@@ -265,3 +316,8 @@ class LocalSubtitleArtifacts:
             if row['imported'] and row['status']=='ready' and 0<row.get('createdAt',0)<cutoff:
                 total+=self.compact(row['id'],protected,stop)['releasedBytes']
         return {'releasedBytes':total}
+
+
+def cache_stamp(path):
+    info=path.stat()
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_nlink)

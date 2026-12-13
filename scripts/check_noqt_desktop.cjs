@@ -55,6 +55,9 @@ async function until(check,timeout=20000){const end=Date.now()+timeout;while(Dat
   await page.evaluate(fs.readFileSync(path.join(ROOT,'tests/frontend/rendering.js'),'utf8'));
   const rendering=await until(()=>page.evaluate('globalThis.__renderTests'));
   assert.equal(rendering.passed,true,JSON.stringify(rendering));
+  await page.evaluate(fs.readFileSync(path.join(ROOT,'tests/frontend/interactions.js'),'utf8'));
+  const interactions=await until(()=>page.evaluate('globalThis.__interactionTests'));
+  assert.equal(interactions.passed,true,JSON.stringify(interactions));
   const state=await page.evaluate("checkCall('app.state')");assert.equal(state.runtime,'python-stdlib');assert.equal(state.summary.counts.all,300);assert.equal(state.executionAvailable,true);
   const browserTarget=(await fetch(`http://127.0.0.1:${port}/json/version`).then(value=>value.json())).webSocketDebuggerUrl;
   const browser=new CDP(browserTarget);cdps.push(browser);
@@ -139,7 +142,7 @@ async function until(check,timeout=20000){const end=Date.now()+timeout;while(Dat
   await until(()=>child.exitCode!==null,15000);
   assert.equal(child.exitCode,0);assert.ok(!errors.includes('JS: '),errors);
   const report={passed:true,mode:process.argv[2]?'frozen':'source',startupMs,activeScroll:{milliseconds:activeMs,chromiumCpuSeconds:cpuSeconds,maxRows},processes,resizeWidths:[1000,1360],minimizeRestore:true,protocol:2,runtime:'Electron + Python',qtImported:false,videos:300,maxVisibleRows:visible,
-    scanPreview:true,unconfirmedExecutionBlocked:true,themes:true,onlineLocalUI:true,languagePreference:true,remoteHasLocalAPI:false,websiteVisited:false,reload:true,mediaUnchanged:true,rendering,hdr,demonstrationPathLabel:originalFolderLabel!==undefined,exitCode:child.exitCode,
+    scanPreview:true,unconfirmedExecutionBlocked:true,themes:true,onlineLocalUI:true,languagePreference:true,remoteHasLocalAPI:false,websiteVisited:false,reload:true,mediaUnchanged:true,rendering,interactions,hdr,demonstrationPathLabel:originalFolderLabel!==undefined,exitCode:child.exitCode,
     screenshot:path.relative(ROOT,path.join(output,'workspace.png')),onlineScreenshot:path.relative(ROOT,path.join(output,'online.png'))};
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify({...report,output:path.relative(ROOT,output)}));
 })().catch(async error=>{console.error(error.stack);process.exitCode=1;fs.writeFileSync(path.join(output,'failure.json'),JSON.stringify({error:error.stack,dom:await cdps[0]?.evaluate('document.body.innerText').catch(()=>null),jsErrors:cdps[0]?.errors},null,2));}).finally(()=>{

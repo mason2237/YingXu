@@ -30,6 +30,7 @@ from ..application.synchronizing import Synchronizing
 from ..application.discovery import Discovery
 from ..application.drafts import Drafts
 from ..application.downloading import Downloads
+from ..application import transfer_import
 from ..application.subtitles import SubtitleWorkflow
 from ..application.workspace import Workspace
 from ..application.recognition import Recognition
@@ -94,6 +95,8 @@ class Host:
         self.workspace.discovery = self.discovery
         self.downloads = Downloads(self.workspace, self.discovery, LocalSubtitleArtifacts(profile / 'subtitles'), self.native_send)
         self.discovery.downloads = self.downloads
+        from ..adapters.cache_storage import CacheStorage
+        self.cache_storage = CacheStorage(self.downloads.artifacts, self.workspace.synchronizing.engine.speech_cache)
 
     def stdout(self, frame):
         sys.stdout.write(dumps(frame) + '\n')
@@ -163,6 +166,23 @@ class Host:
                 self.pending[rid] = (fingerprint, request)
                 self.send(native)
                 return
+            elif request.action in {'cache.inspect', 'cache.clear'}:
+                self.workspace.require_idle()
+                if self.downloads.busy or self.discovery.active:
+                    raise ProtocolError('BUSY', '在线字幕任务进行中，结束后可刷新。')
+                protected = self.downloads.protected()
+                if request.action == 'cache.inspect':
+                    work = lambda worker: self.cache_storage.inspect(protected, worker.stop.is_set)
+                    message = '正在统计缓存占用…'
+                else:
+                    work = lambda worker: self.cache_storage.clear(request.params, protected, worker.stop.is_set)
+                    message = '正在核对并清理所选缓存…'
+                data = self.workspace.launch('cache_cleanup', work, lambda result: result, message)
+            elif request.action == 'transfer.inventory':
+                p=request.params
+                data=transfer_import.inventory(self.workspace.require_review(p),p.get('offset',0),p.get('limit',40))
+            elif request.action == 'transfer.import':
+                data=transfer_import.receive(self.downloads, request.params)
             elif request.action == 'subtitle.inbox':
                 self.native_send({'type': 'online.show'})
                 data = {'opened': True}
@@ -170,6 +190,9 @@ class Host:
                 data = self.discovery.open(request.params)
                 for entry in self.discovery.entries.values():
                     entry['query'] = search_terms(entry['videoName'])
+                if request.params.get('rowId'):
+                    data['taskId'] = next(key for key, value in self.discovery.entries.items()
+                                          if value['rowId'] == request.params['rowId'])
                 self.native_send({'type': 'online.show'})
             elif request.action.startswith('online.'):
                 data = self.discovery.dispatch(request.action, request.params, rid)

@@ -1,0 +1,100 @@
+/* Shared button, dialog and input interactions. No animation owns click targets. */
+:root{--fx-ease:cubic-bezier(.2,.8,.22,1);--fx-spring:cubic-bezier(.18,1.34,.4,1)}
+html[data-interactions] button{position:relative;touch-action:manipulation;cursor:pointer}
+html[data-interactions] button:disabled{cursor:default}
+html[data-interactions] button:not(.lg-surface,.jelly-moving){transition:box-shadow .18s,background-color .18s,color .16s,border-color .18s,scale .25s var(--fx-spring),filter .18s,translate .22s var(--fx-ease)}
+html[data-interactions] button:not(.lg-surface,.jelly-moving):enabled:active{scale:.965}
+html[data-interactions] button [data-icon],html[data-interactions] button svg{pointer-events:none}
+html[data-interactions] button:not(.mode-toggle) svg{transition:rotate .34s var(--fx-spring),translate .24s var(--fx-spring),scale .25s var(--fx-spring),color .14s}
+html[data-interactions] button:enabled:is(#appearance-button,#scan-options-button):hover svg{rotate:38deg}
+html[data-interactions] button:enabled:is([data-close],#cache-close,#dl-close,#close-details,#toast-close,#dl-erase):hover svg{rotate:90deg}
+html[data-interactions] button:enabled:is(#dl-next,#history-next,#candidate-next,#preview-next,#next):hover svg,
+html[data-interactions] button#preview-button:enabled:hover [data-icon=arrow] svg{translate:2px 0}
+html[data-interactions] button:enabled:is(#dl-prev,#history-previous,#candidate-previous,#preview-prev,#previous):hover svg{translate:-2px 0}
+html[data-interactions] button:enabled:is(#dl-add,#welcome-download,#mode-download,#subtitle-inbox):hover svg{translate:0 2px}
+html[data-interactions] button:enabled:is(#empty-action,#dataset-button,#open-folder-button,#cache-open,#dl-path,[data-op=reveal]):hover svg:first-child{rotate:-6deg;scale:1.08}
+html[data-interactions] button:enabled:is(#online-subtitles-button,.online-current,#search,#dl-bt,#cache-button):hover svg{scale:1.12}
+html[data-interactions] button:enabled:is(#dl-refresh,#refresh,#cache-refresh,#scan-button,#scan-options-start,#history-button):hover svg{rotate:-30deg}
+html[data-interactions] button[data-press]:is(#dl-refresh,#refresh,#cache-refresh,#scan-button,#scan-options-start) svg{animation:fx-turn .46s var(--fx-ease)}
+@keyframes fx-turn{to{rotate:1turn}}
+html[data-interactions] button{--fx-tap:color-mix(in srgb,var(--blue) 17%,transparent)}
+html[data-interactions] button:is(.primary,#scan-button,.stop-task){--fx-tap:#ffffff52}
+html[data-interactions] button[data-press]:not(.dl-tabs>button)::after{
+  content:'';display:block;position:absolute;pointer-events:none;inset:0;border-radius:inherit;
+  clip-path:circle(0 at var(--press-x) var(--press-y));background:var(--fx-tap);
+  animation:fx-touch .39s var(--fx-ease) both;
+}
+html[data-interactions] button[data-press=b]:not(.dl-tabs>button)::after{animation-name:fx-retouch}
+@keyframes fx-touch{0%{opacity:.95;clip-path:circle(1px at var(--press-x) var(--press-y))}to{opacity:0;clip-path:circle(var(--press-radius) at var(--press-x) var(--press-y))}}
+@keyframes fx-retouch{0%{opacity:.95;clip-path:circle(1px at var(--press-x) var(--press-y))}to{opacity:0;clip-path:circle(var(--press-radius) at var(--press-x) var(--press-y))}}
+html[data-interactions] button[aria-busy=true]{cursor:progress}
+html[data-interactions] button[data-waiting=true]:not(.dl-tabs>button)::after{
+  content:'';display:block;position:absolute;inset:auto 8px 2px;height:2px;border-radius:9px;pointer-events:none;clip-path:none;
+  background:currentColor;opacity:.8;transform-origin:left center;animation:fx-wait 1.05s ease-in-out infinite;
+}
+html[data-interactions] button[data-waiting=true]:is(#dl-refresh,#refresh,#scan-button,#scan-options-start) svg{animation:fx-turn 1s linear infinite}
+@keyframes fx-wait{from{scale:.12 1;translate:0}45%{scale:.48 1}to{scale:.12 1;translate:88%}}
+html[data-interactions] button[data-failed=true]{outline:1.5px solid var(--danger);outline-offset:1px}
+html[data-interactions] :is(input,select,textarea)[aria-invalid=true],html[data-interactions] #transfer-center .dl-field:has([aria-invalid=true]){
+  border-color:var(--danger)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--danger) 13%,transparent)!important
+}
+html[data-interactions] :is(label:has(input[type=checkbox]:enabled),summary,select:enabled){cursor:pointer}
+html[data-interactions] select{transition:box-shadow .18s,border-color .18s,color .18s,background-color .18s}
+html[data-interactions] select:enabled:hover{border-color:color-mix(in srgb,var(--blue) 50%,var(--line));color:var(--blue)}
+html[data-interactions] input[type=checkbox]:not([role=switch]){
+  flex:none;accent-color:var(--blue);cursor:pointer
+}
+@supports (appearance:none) {
+  html[data-interactions] input[type=checkbox]:not([role=switch]){
+    appearance:none;width:16px;height:16px;min-height:0;display:inline-grid;place-items:center;vertical-align:middle;
+    border:1.4px solid color-mix(in srgb,var(--secondary) 47%,var(--line));border-radius:5px;background:var(--surface);
+    padding:0;transition:background .16s,border-color .18s,box-shadow .18s
+  }
+  html[data-interactions] input[type=checkbox]:not([role=switch]):enabled:hover{
+    border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 11%,transparent)
+  }
+  html[data-interactions] input[type=checkbox]:not([role=switch]):is(:checked,:indeterminate){
+    background:#3a64ee;border-color:#3a64ee
+  }
+  html[data-interactions] input[type=checkbox]:not([role=switch])::before{
+    content:'';width:11px;height:10px;background:white;clip-path:polygon(0 47%,14% 31%,40% 57%,86% 5%,100% 20%,40% 88%);
+    scale:0;transition:scale .2s var(--fx-spring)
+  }
+  html[data-interactions] input[type=checkbox]:not([role=switch]):checked::before{scale:1}
+  html[data-interactions] input[type=checkbox]:not([role=switch]):indeterminate::before{scale:1;clip-path:inset(4px 1px round 2px)}
+  html[data-interactions] input[type=checkbox]:disabled{opacity:.54;cursor:default}
+}
+html[data-interactions] input[type=checkbox][role=switch],html[data-interactions] #dl-body input[type=checkbox][role=switch]{
+  width:40px;height:23px;min-height:0;margin:0;padding:0;border-radius:99px;flex:none;background:var(--switch-track);
+  box-shadow:inset 0 0 0 1px #60709012;transition:background .22s,box-shadow .22s
+}
+html[data-interactions] input[type=checkbox][role=switch]::after{width:19px;height:19px;box-shadow:0 1px 3px #0d22453b;transition:transform .28s var(--fx-spring),width .16s}
+html[data-interactions] input[type=checkbox][role=switch]:checked,html[data-interactions] #dl-body input[type=checkbox][role=switch]:checked{background:#3865f5}
+html[data-interactions] input[type=checkbox][role=switch]:checked::after{transform:translateX(17px)}
+html[data-interactions] input[type=checkbox][role=switch]:enabled:hover{box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 10%,transparent)}
+html[data-interactions] input[type=checkbox][role=switch]:enabled:active::after{width:23px}
+html[data-interactions] input[type=checkbox][role=switch]:enabled:checked:active::after{transform:translateX(13px)}
+html[data-interactions] :is(dialog,.dl-task,.dl-filters,aside) :is(button,select,input,summary):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+html[data-interactions] dialog[open]:not(.is-closing){animation:fx-dialog-in .23s var(--fx-ease)}
+html[data-interactions] .inspector-dialog[open]:not(.is-closing){animation:fx-drawer-in .27s var(--fx-ease)}
+html[data-interactions] dialog[open]::backdrop{background:#0c163c4d;backdrop-filter:blur(6px);animation:fx-dim .18s ease-out}
+html[data-interactions] dialog.is-closing{pointer-events:none}
+@keyframes fx-dialog-in{from{opacity:.35;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes fx-drawer-in{from{opacity:.4;transform:translateX(26px)}to{opacity:1;transform:none}}
+@keyframes fx-dim{from{background:#0c163c00;backdrop-filter:blur(0)}}
+html[data-interactions][data-native-hidden=true] *,html[data-interactions][data-native-hidden=true] *::before,
+html[data-interactions][data-native-hidden=true] *::after{animation-play-state:paused!important}
+html[data-interactions][data-reduced=true] *,html[data-interactions][data-reduced=true] *::before,
+html[data-interactions][data-reduced=true] *::after,html[data-interactions][data-reduced=true] dialog::backdrop{
+  animation:none!important;transition:none!important;scroll-behavior:auto!important
+}
+html[data-interactions][data-reduced=true] button:enabled:is(:hover,:active) svg,
+html[data-interactions][data-reduced=true] button:enabled:is(:hover,:active){rotate:none!important;scale:none!important;translate:none!important}
+@media(prefers-reduced-motion:reduce){
+  html[data-interactions] *,html[data-interactions] *::before,html[data-interactions] *::after,html[data-interactions] dialog::backdrop{animation:none!important;transition:none!important}
+}
+@media(forced-colors:active){
+  html[data-interactions] input[type=checkbox]{appearance:auto!important}
+  html[data-interactions] input[type=checkbox]::before,html[data-interactions] input[type=checkbox]::after{display:none!important}
+  html[data-interactions] button{border:1px solid ButtonText!important}
+}

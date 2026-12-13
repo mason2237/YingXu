@@ -47,6 +47,7 @@ export class Effects {
     document.addEventListener('yingxu:overlay', () => {
       this.modalActions.sync();this.updateSuspension();this.buttons.schedule();
     }, {signal:this.abort.signal});
+    document.addEventListener('yingxu:workspace-change',()=>this.updateSuspension(),{signal:this.abort.signal});
 
     this.motion.addEventListener('change', () => this.configure(), {signal: this.abort.signal});
     appearance.addEventListener('change', () => {
@@ -80,8 +81,9 @@ export class Effects {
       this.resumeTimer = setTimeout(()=>{this.overlaySettling=false;this.updateSuspension();},120);
     }
     this.hadOverlay = overlay;
-    const held = overlay || Boolean(this.overlaySettling);
-    this.setOverlayActive?.(held);
+    const dimmed = overlay || Boolean(this.overlaySettling);
+    const held=dimmed||document.body.dataset.page==='downloads';
+    this.setOverlayActive?.(dimmed);
     [...this.runtimes,...this.actions.map(action=>action.runtime),this.progressRuntime].filter(Boolean)
       .forEach(runtime=>runtime.setOccluded(native && held));
     this.mist.suspended = this.taskBusy || held;

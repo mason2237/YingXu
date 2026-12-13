@@ -460,7 +460,7 @@ class Workspace:
             if action == 'review.detailPage':
                 return data.detail_page(index, params['section'], params.get('offset', 0), params.get('limit', 20))
             if action == 'review.candidates':
-                return self.launch('candidates', lambda worker: data.candidates(index, params.get('offset', 0), params.get('limit', 6)),
+                return self.launch('candidates', lambda worker: data.candidates(index, params.get('offset', 0), params.get('limit', 6), params.get('artifactId')),
                                    lambda value: value, '正在比较候选…')
             self.invalidate_preview()
             self.invalidate_online()
@@ -514,6 +514,7 @@ def list_row(row):
     accepted = set(embedded.get('acceptedTrackIds', []))
     shown_tracks = [track for track in embedded.get('tracks', []) if track['trackId'] in accepted][:2]
     return {key: row[key] for key in ('rowId', 'video', 'state', 'matchCount', 'subtitles', 'warnings', 'episode', 'embeddedSatisfied')} | {
+        'importedCandidateCount':row.get('importedCandidateCount',0),
         'video': {key: row['video'][key] for key in ('fileId', 'name', 'extension')},
         'subtitles': [{key: sub[key] for key in ('name', 'language', 'score')} for sub in row['subtitles'][:2]],
         'warnings': row['warnings'][:1], 'warningCount': len(row['warnings']),

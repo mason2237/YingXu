@@ -43,6 +43,8 @@ class SyncWorker:
         return path if path and path.is_file() else None
 
     def command(self):
+        standalone=self.root/'sync/YingXuSync.exe'
+        if standalone.is_file():return [str(standalone)]
         frozen=self.root/'python/YingXuSync.exe'
         if frozen.is_file():return [str(frozen)]
         python=self.root/'.venv-sync/Scripts/python.exe'

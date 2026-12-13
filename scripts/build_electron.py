@@ -20,7 +20,8 @@ DIST = ROOT/'outputs/releases'/VERSION
 BUNDLE = DIST/'YingXu'
 INPUTS = BUILD/'release-inputs.json'
 DESKTOP_FILES = ('desktop/electron/main.cjs', 'desktop/electron/preload.cjs', 'desktop/electron/package.json',
-                 'desktop/electron/online.cjs', 'desktop/electron/online-preload.cjs',
+                 'desktop/electron/online.cjs', 'desktop/electron/online-preload.cjs', 'desktop/electron/transfer-center.cjs',
+                 'desktop/electron/bt-tuning.cjs', 'desktop/electron/subtitle-flow.cjs',
                  'scripts/desktop_backend_entry.py', 'scripts/build_electron.py', 'scripts/build_utils.py', 'scripts/release_payload.py', 'run_electron.py')
 DESKTOP_FILES += ('scripts/build_sync_runtime.py','scripts/sync_worker_entry.py','requirements-sync.txt','scripts/hooks/hook-webrtcvad.py')
 
@@ -35,7 +36,7 @@ def validate_bundle(assets):
     internal = BUNDLE/'python/_internal'
     required = ['YingXu.exe', 'LICENSE', 'LICENSES.chromium.html', 'resources/app/main.cjs',
                 'resources/app/preload.cjs', 'resources/app/package.json', 'resources/app/online.cjs',
-                'resources/app/online-preload.cjs', 'python/YingXuBackend.exe',
+                'resources/app/online-preload.cjs', 'resources/app/transfer-center.cjs', 'resources/app/bt-tuning.cjs', 'resources/app/subtitle-flow.cjs', 'python/YingXuBackend.exe',
                 'python/_internal/pymediainfo/MediaInfo.dll', 'python/_internal/pymediainfo/License.html']
     for name in required:
         if not (BUNDLE/name).is_file():raise RuntimeError('Missing release resource: '+name)
@@ -59,7 +60,7 @@ def validate_bundle(assets):
             raise RuntimeError('Optional worker payload mismatch')
     if inputs['desktopSources'] != {name: digest(ROOT/name) for name in DESKTOP_FILES}:
         raise RuntimeError('Desktop sources changed since compilation; rebuild')
-    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs'):
+    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs', 'transfer-center.cjs', 'bt-tuning.cjs', 'subtitle-flow.cjs'):
         if digest(BUNDLE/'resources/app'/name) != inputs['desktopSources']['desktop/electron/'+name]:
             raise RuntimeError('Packaged desktop source changed: '+name)
 
@@ -98,7 +99,7 @@ def finalize(assets, archive):
         raise RuntimeError('Missing complete Electron Chromium notices')
     manifest = json.loads((BUNDLE/'BUILD_MANIFEST.json').read_text(encoding='utf8'))
     manifest.update({'entry': 'YingXu.exe', 'helper': 'python/YingXuBackend.exe',
-                     'profile': '%LOCALAPPDATA%/YingXu/Desktop', 'electron': ELECTRON_VERSION,
+                     'profile': '%LOCALAPPDATA%/YingXu/SubtitlePreview-rc5', 'electron': ELECTRON_VERSION,
                      'electronArchiveSha256': ELECTRON_SHA256, 'unsigned': True,
                      'onlineContainer': 'Isolated Electron WebContentsView; no local preload or business authority'})
     if (BUNDLE/'SYNC_RUNTIME.json').is_file():manifest['optionalSyncRuntime']=json.loads((BUNDLE/'SYNC_RUNTIME.json').read_text(encoding='utf8'))
@@ -139,7 +140,11 @@ def main():
             if member.filename != 'resources/default_app.asar':source.extract(member, BUNDLE)
     (BUNDLE/'electron.exe').rename(BUNDLE/'YingXu.exe')
     app = BUNDLE/'resources/app';app.mkdir(parents=True)
-    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs'):shutil.copy2(ROOT/'desktop/electron'/name, app/name)
+    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs', 'transfer-center.cjs', 'bt-tuning.cjs', 'subtitle-flow.cjs'):shutil.copy2(ROOT/'desktop/electron'/name, app/name)
+    engine=ROOT/'work/tools/pan-engine.exe'
+    if engine.is_file():
+        (BUNDLE/'tools').mkdir(exist_ok=True)
+        shutil.copy2(engine,BUNDLE/'tools'/engine.name)
     inputs = {'host': 'electron', 'gitBase': subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),
               'uncommittedSourcesAtBuild': bool(subprocess.check_output(['git','status','--porcelain'], cwd=ROOT, text=True).strip()),
               'frontend': assets, 'pythonSources': source_hashes(),

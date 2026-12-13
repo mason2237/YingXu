@@ -10,7 +10,7 @@ const DOWNLOAD_IDLE_MS=30000;
 
 const ACTIONS=new Set(['online.query','online.configure','online.start','online.cancel','online.candidates','online.select','online.openCandidate',
   'online.resumeQueue','online.usePage','online.download','online.downloads','online.retryDownload','online.discardDownload','online.compactDownload','online.import','online.cache',
-  'online.qualityFiles','online.quality','online.qualityResult','online.qualityPage','online.provider']);
+  'online.match','online.qualityFiles','online.quality','online.qualityResult','online.qualityPage','online.provider']);
 function safeHttps(value,hosts=null) {
   try {
     const url=new URL(value),host=url.hostname.toLowerCase();

@@ -119,7 +119,8 @@ class Discovery:
         indices = [data.index(params['rowId'])] if 'rowId' in params else self.workspace.needs.missing_indices(data)
         if not indices:
             raise ProtocolError('NOT_FOUND', '没有需要查找字幕的视频。')
-        if any(data.review.rows[index].uses_embedded and not self.workspace.needs.has_missing(data,index) for index in indices):
+        explicit_external = params.get('external') is True and 'rowId' in params
+        if not explicit_external and any(data.review.rows[index].uses_embedded and not self.workspace.needs.has_missing(data,index) for index in indices):
             raise ProtocolError('ALREADY_SATISFIED', '视频内字幕已满足语言要求；请先改为仍需外挂。')
         eligible={data.rows[index]['rowId'] for index in indices}
         if self.entries and (params.get('rowId') and any(entry['rowId']==params['rowId'] for entry in self.entries.values())
@@ -174,7 +175,7 @@ class Discovery:
         if action == 'online.query':
             return self.query(params.get('offset', 0), params.get('limit', 20))
         if self.downloads and action in {'online.download', 'online.downloads', 'online.retryDownload', 'online.discardDownload', 'online.compactDownload', 'online.import', 'online.resumeQueue',
-                'online.qualityFiles','online.quality','online.qualityResult','online.qualityPage'}:
+                'online.match','online.qualityFiles','online.quality','online.qualityResult','online.qualityPage'}:
             return self.downloads.dispatch(action, params)
         if action not in {'online.cancel', 'online.candidates'}:
             self.workspace.require_idle()

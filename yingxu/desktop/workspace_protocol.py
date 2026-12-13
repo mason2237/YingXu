@@ -7,7 +7,7 @@ ROW = CONTEXT | {"rowId"}
 SCHEMAS = {
     "app.hello": (set(), set()), "app.state": (set(), set()),
     "folder.choose": (set(), set()),
-    "subtitle.open": (CONTEXT, {"rowId", "needsId"}),
+    "subtitle.open": (CONTEXT, {"rowId", "needsId", "external"}),
     "scan.start": ({"folderId", "recursive", "move"}, set()),
     "scan.configure": ({"recursive", "move"}, set()),
     "embedded.configure": ({"enabled", "language"}, set()),
@@ -17,7 +17,7 @@ SCHEMAS = {
     "review.detailPage": (ROW | {"section"}, {"offset", "limit"}),
     "review.quality": (ROW | {'subtitleId'}, {'encoding','maxCps'}),
     "review.qualityPage": (ROW | {'subtitleId','reportId'}, {'offset','limit','qualitySection'}),
-    "review.candidates": (ROW, {"offset", "limit"}),
+    "review.candidates": (ROW, {"offset", "limit", "artifactId"}),
     "review.assign": (ROW | {"subtitleId"}, {"replaceId"}),
     "review.remove": (ROW | {"subtitleId"}, set()),
     "review.confirm": (ROW, set()), "review.skip": (ROW | {"skipped"}, set()),
@@ -61,6 +61,7 @@ SCHEMAS['online.retryDownload'] = ({'artifactId', 'acknowledged'}, set())
 SCHEMAS['online.discardDownload'] = ({'artifactId', 'acknowledged'}, set())
 SCHEMAS['online.compactDownload'] = ({'artifactId', 'acknowledged'}, set())
 SCHEMAS['online.import'] = ({'artifactIds', 'acknowledged'}, set())
+SCHEMAS['online.match'] = (ROW | {'artifactId','acknowledged'}, {'taskId'})
 SCHEMAS['online.cache'] = (set(), set())
 SCHEMAS['requirements.policy'] = (set(),set())
 SCHEMAS['identity.read'] = (ROW,{'includeHash'})
@@ -80,6 +81,10 @@ SCHEMAS['requirements.configure'] = ({'languages','allowSDH','includeForced'},se
 SCHEMAS['requirements.check'] = (CONTEXT,set())
 SCHEMAS['requirements.query'] = (CONTEXT|{'needsId'},{'offset','limit'})
 SCHEMAS['requirements.stage'] = (CONTEXT|{'needsId','offerId','acknowledged'},set())
+SCHEMAS['transfer.inventory'] = (CONTEXT, {'offset','limit'})
+SCHEMAS['cache.inspect'] = (set(), set())
+SCHEMAS['cache.clear'] = ({'ticket','subtitles','speech','acknowledged'}, set())
+SCHEMAS['transfer.import'] = (CONTEXT | {'transferId','acknowledged'}, {'rowId'})
 ACTIONS = frozenset(SCHEMAS)
 ENUMS = {
     'syncMode':{'manual','reference','audio'},
@@ -119,7 +124,7 @@ def validate(action, params):
             valid=type(value) is int and 0<=value<200
         elif key in {'taskIds', 'artifactIds'}:
             valid = isinstance(value, list) and 1 <= len(value) <= 20 and all(isinstance(item, str) and IDENTIFIER.fullmatch(item) for item in value) and len(set(value)) == len(value)
-        elif key in {"recursive", "move", "skipped", "includeIds", "acknowledged", "enabled", "use", "includeHash"}:
+        elif key in {"recursive", "move", "skipped", "includeIds", "acknowledged", "enabled", "use", "includeHash", "speech", "subtitles", "external"}:
             valid = type(value) is bool
         elif key in {"revision", "reviewRevision", "offset", "limit"}:
             maximum = (30 if action == "history.list" else 200) if key == "limit" else 2**31-1

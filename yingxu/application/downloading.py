@@ -3,6 +3,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 from ..domain.errors import ProtocolError
+from ..domain.matching import episode_conflict
+from ..domain.review import path_key
+from ..domain.releases import parse_release
 from ..domain.models import SubtitlePhase
 from ..ports.subtitle_artifacts import SubtitleArtifacts
 from .reviewing import ReviewData
@@ -202,6 +205,7 @@ class Downloads:
                 else:
                     for action in ('downloaded', 'verified', 'prepared'):
                         latest = self.discovery.command(latest, action, {'artifact_id': identifier}, internal=True)
+                    self.send({'type':'transfer.subtitleReady', 'taskId':task.task_id, 'artifactId':identifier})
             workspace.emit('online.changed')
             # The next browser navigation is safe while the completed worker unwinds.
             return {'artifactId': identifier, 'ready': not result[1], 'message': result[1] or '已准备好，等待导入审阅。'}
@@ -270,9 +274,13 @@ class Downloads:
             return {'queued':len(self.queue)+(1 if self.armed else 0)}
         if action == 'online.downloads':
             rows = self.artifacts.list()
+            data = self.workspace.data
+            targets = {str(row.video): {'scanId':data.scan_id,'revision':data.revision,'rowId':data.rows[i]['rowId']}
+                       for i,row in enumerate(data.review.rows)} if data else {}
             values = [{'artifactId': row['id'], 'name': row['filename'], 'videoName': Path(row['association']['video']).name,
+                       'target': targets.get(row['association']['video']) if row['association'].get('provider')!='transfer' else None,
                        'status': row['status'], 'message': row['message'], 'imported': row['imported'],
-                       'canResume': not row.get('browserTransfer', row['blob']) and row['status'] == 'interrupted',
+                       'canResume': row['association'].get('provider')!='transfer' and not row.get('browserTransfer', row['blob']) and row['status'] == 'interrupted',
                        'fileCount': len(row['prepared'])} for row in rows]
             offset, limit = params.get('offset', 0), params.get('limit', 10)
             return {'rows': values[offset:offset+limit], 'total': len(values), 'offset': offset}
@@ -298,7 +306,73 @@ class Downloads:
                 lambda result:result,'正在释放可回收缓存，保留恢复与撤销所需文件…')
         if action == 'online.import':
             return self.import_ready(params)
+        if action == 'online.match':
+            return self.match_download(params)
         raise ProtocolError('ACTION_UNAVAILABLE', '此下载操作未开放。')
+
+    def match_download(self, params):
+        """An explicit click selects a pending external subtitle, never a file operation."""
+        ws = self.workspace
+        data = ws.require_review(params)
+        index = data.index(params['rowId'])
+        if self.busy or self.discovery.active:
+            raise ProtocolError('BUSY', '请先完成或取消正在进行的查找和下载。')
+        if 'taskId' in params and self.discovery.get(params['taskId'])[1]['rowId'] != params['rowId']:
+            raise ProtocolError('STALE_REVIEW', '当前视频已切换，请重新选择这部影片的字幕。')
+        identifier = params['artifactId']
+        generation, session = self.discovery.generation, ws.session_id
+        video = data.review.rows[index].video
+
+        def work(worker):
+            record = self.artifacts.get(identifier)
+            association = record['association']
+            if (association.get('provider') == 'transfer' or str(video) != association['video']
+                    or asdict(ws.fs.file_mark(video)) != association.get('mark')):
+                raise ProtocolError('STALE_REVIEW', '原视频已变化或不是本次选择的影片，请重新扫描。')
+            paths = self.artifacts.prepared(identifier)
+            if not paths:
+                raise ProtocolError('NOT_READY', '压缩包中没有可用的字幕。')
+            review = data.review.fork()
+            row = review.rows[index]
+            new_entries = []
+            for path in paths:
+                previous = review.imported.get(path_key(path))
+                if previous is None:
+                    new_entries.append((path, {'rowIndex':index, 'artifactId':identifier}))
+                elif previous.get('rowIndex') != index or previous.get('artifactId') != identifier:
+                    raise ProtocolError('STALE_REVIEW', '暂存记录与当前影片不一致，请重新核对。')
+            if new_entries:
+                review.add_imports(new_entries, suggest=False)
+            # Never overwrite a different association, choose between editions,
+            # or silently accept a conflicting episode on the user's behalf.
+            if len(paths) == 1 and not row.matches:
+                path = paths[0]
+                if review.owner(path) is not None:
+                    raise ProtocolError('ALREADY_ASSIGNED','这份字幕已关联其他视频，请先核对原关联。')
+                left, right = parse_release(video.name), parse_release(path.name)
+                if (episode_conflict(video.stem,path.stem) or
+                        any(getattr(left,k) and getattr(right,k) and getattr(left,k)!=getattr(right,k)
+                            for k in ('year','season','episodes','air_date'))):
+                    raise ProtocolError('MISMATCH','字幕的年份或季集与视频冲突，未关联。请核对影片或选择其他字幕。')
+                review.assign(index,path)
+            assigned = any(match.source in paths for match in row.matches)
+            updated = ReviewData(review, data.register, scan_id=data.scan_id, revision=data.revision+1,
+                                 warnings=data.scan_warnings, recognition=data.recognition)
+            return updated, ws.draft_capture(updated,worker.stop.is_set), assigned, len(paths)
+
+        def complete(value):
+            updated, draft, assigned, count = value
+            if ws.data is not data or self.discovery.generation != generation or ws.session_id != session:
+                raise ProtocolError('STALE_REVIEW','工作台已变化，暂存字幕保留。')
+            ws.draft_publish(draft)
+            self.artifacts.update(identifier, imported=True, message='已加入工作台，确认整理后才会写入。')
+            ws.invalidate_preview()
+            ws.data,ws.revision = updated,updated.revision
+            self.discovery.invalidate()
+            ws.emit('review.changed')
+            return {'rowId':params['rowId'], 'artifactId':identifier, 'scanId':updated.scan_id,
+                    'revision':updated.revision, 'choose':count>1 or not assigned, 'fileCount':count}
+        return ws.launch('match_download',work,complete,'正在核对下载的字幕和原视频…')
 
     @staticmethod
     def reject_blob():
@@ -317,6 +391,8 @@ class Downloads:
             for identifier in identifiers:
                 record = self.artifacts.get(identifier)
                 association = record['association']
+                if association.get('provider')=='transfer':
+                    raise ProtocolError('ALREADY_IMPORTED','请从下载中心重新选择文件加入工作台。')
                 if record['imported']:
                     raise ProtocolError('ALREADY_IMPORTED', '这份下载已导入；如需恢复整理，请使用历史记录。')
                 indices = [i for i, row in enumerate(data.review.rows) if str(row.video) == association['video']]

@@ -1,5 +1,5 @@
 // File authority stays in Python and the trusted main process.
-const {app,BrowserWindow,ipcMain,protocol,nativeTheme,screen,dialog,shell,clipboard}=require('electron');
+const {app,BrowserWindow,ipcMain,protocol,nativeTheme,screen,dialog,shell,clipboard,safeStorage}=require('electron');
 const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
 const fs=require('node:fs');
@@ -11,7 +11,9 @@ const FRONTEND=app.isPackaged?path.join(ROOT,'python/_internal/frontend'):path.j
 const ICON=app.isPackaged?path.join(ROOT,'python/_internal/subtitle_organizer.ico'):path.join(ROOT,'assets/subtitle_organizer.ico');
 const argument=key=>process.argv.find(item=>item.startsWith(`--${key}=`))?.slice(key.length+3);
 const wireVersion=2;
-const defaultProfile=app.isPackaged?path.join(process.env.LOCALAPPDATA||app.getPath('appData'),'YingXu','Desktop'):path.join(ROOT,'work/electron-profile-noqt');
+// Keep rc.5's compatible inbox, drafts and user preferences. Both builds
+// share a single-instance lock. Older release channels remain isolated.
+const defaultProfile=app.isPackaged?path.join(process.env.LOCALAPPDATA||app.getPath('appData'),'YingXu','SubtitlePreview-rc5'):path.join(ROOT,'work/electron-profile-rc5');
 const profile=path.resolve(argument('profile')||defaultProfile);
 const diagnostics=process.argv.includes('--diagnostics');
 const fixture=diagnostics?argument('test-folder'):null;
@@ -23,6 +25,13 @@ app.setPath('userData',profile);
 app.setPath('sessionData',path.join(profile,'chromium'));
 protocol.registerSchemesAsPrivileged([{scheme:'yingxu',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let win,backend,readyResolve,quitting=false,closed=false;
+if(!app.requestSingleInstanceLock())app.exit(0);
+app.on('second-instance',()=>{
+  if(win&&!win.isDestroyed()){
+    if(win.isMinimized())win.restore();
+    win.show();win.focus();
+  }
+});
 let online,serviceSession=null,startupError='';
 const internalRequests=new Map();
 const backendReady=new Promise(resolve=>{readyResolve=resolve;});
@@ -80,7 +89,23 @@ expose('yingxu:drop',async folder=>{
   if(typeof folder!=='string'||!folder||folder.length>32768)throw Error('DROP_UNAVAILABLE');
   await backendReady;write({type:'folder.drop',path:folder});return {accepted:true};
 });
+const {TransferCenter,clean}=require('./transfer-center.cjs');
+const transfers=new TransferCenter({exe:path.join(ROOT,app.isPackaged?'tools':'work/tools','pan-engine.exe'),
+  profile,defaultDir:path.join(app.getPath('downloads'),'映序自动字幕预览'),dialog,shell,safeStorage,parent:()=>win,
+  send:type=>send('yingxu:transfer-event',type),request:requestBackend,write});
+async function transferReply(run){
+  try{return {ok:true,data:await run()};}catch(error){return {ok:false,message:clean(error.message)};}
+}
+expose('yingxu:transfer',(op,p)=>transferReply(()=>transfers.handle(op,p)));
+expose('yingxu:cues',async()=>Object.fromEntries(await Promise.all(
+  ['confirm','finish','error'].map(async key=>[key,new Uint8Array(
+    await fs.promises.readFile(path.join(FRONTEND,'assets','sounds',key+'.wav')))]))));
+expose('yingxu:torrent-drop',file=>transferReply(()=>transfers.local(file)));
 expose('yingxu:appearance:get',()=>appearanceState());
+expose('yingxu:review:focus',()=>{
+  if(win.isMinimized())win.restore();
+  win.show();win.focus();
+});
 expose('yingxu:appearance:update',patch=>{
   try {
     const next={...preferences,...validatePatch(patch)};
@@ -118,7 +143,7 @@ async function native(frame) {
 
 app.whenReady().then(async()=>{
   const frontend=fs.realpathSync(FRONTEND);
-  const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.ttf':'font/ttf'};
+  const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.ttf':'font/ttf','.wav':'audio/wav'};
   protocol.handle('yingxu',async request=>{
     try {
       const url=new URL(request.url),relative=decodeURIComponent(url.pathname).replace(/^\/+/,''),target=path.resolve(frontend,relative);
@@ -131,6 +156,7 @@ app.whenReady().then(async()=>{
   const corePython=path.join(ROOT,'.venv-core/Scripts/python.exe');
   const python=app.isPackaged?path.join(ROOT,'python/YingXuBackend.exe'):(process.env.YINGXU_PYTHON||(fs.existsSync(corePython)?corePython:path.join(ROOT,'.venv-build/Scripts/python.exe')));
   const backendArguments=app.isPackaged?['--desktop-backend']:['-u','-m','yingxu.desktop.host'];
+  transfers.flow.workerConfig={exe:python,cwd:ROOT,args:app.isPackaged?['--pair-subtitles']:['-u','-m','yingxu.desktop.pairing']};
   backend=spawn(python,[...backendArguments,'--profile',path.join(profile,'python')],{
     cwd:ROOT,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,PYTHONUTF8:'1'}});
   if(diagnostics)process.stdout.write(JSON.stringify({type:'backend',pid:backend.pid})+'\n');
@@ -163,6 +189,7 @@ app.whenReady().then(async()=>{
       else if(frame.type==='browser.capture')online.capture(frame);
       else if(frame.type==='browser.accept')online.accept(frame);
       else if(frame.type==='browser.reject')online.reject(frame);
+      else if(frame.type==='transfer.subtitleReady')transfers.flow.artifactReady(frame);
       else if(frame.type==='online.window'&&diagnostics)process.stdout.write(JSON.stringify(frame)+'\n');
       else if(frame.type==='display'){displayOutput={...displayOutput,...frame.status,systemHdrEnabled:frame.status.hdrEnabled===true};appearanceChanged();}
     } catch(error){process.stderr.write('Backend protocol error: '+String(error)+'\n');}
@@ -200,6 +227,7 @@ app.whenReady().then(async()=>{
 }).catch(error=>{process.stderr.write(String(error.stack||error)+'\n');dialog.showErrorBox('映序未能启动',startupError||'本地服务未能启动，请检查运行环境。文件与数据目录均已保留。');app.quit();});
 app.on('window-all-closed',()=>app.quit());
 app.on('before-quit',event=>{
+  if(!quitting){transfers.flow.shutdown();transfers.engine.close();}
   if(quitting||!backend||closed)return;
   event.preventDefault();quitting=true;online?.close();write({type:'shutdown'});
   // A slow media operation must finish cooperatively; never kill its Python worker.

@@ -105,7 +105,7 @@ class ReviewPlan:
     def owner(self, subtitle: Path) -> int | None:
         return self._owners.get(path_key(subtitle))
 
-    def add_imports(self, entries):
+    def add_imports(self, entries, *, suggest=True):
         """Register prepared files; only an unambiguous empty row gets a pending match."""
         grouped = {}
         new_paths = []
@@ -116,13 +116,14 @@ class ReviewPlan:
             known.add(path_key(path))
             self.imported[path_key(path)] = metadata
             new_paths.append(path)
-            grouped.setdefault(metadata["rowIndex"], []).append(path)
+            if metadata["rowIndex"] is not None:
+                grouped.setdefault(metadata["rowIndex"], []).append(path)
         self.subtitles += tuple(new_paths)
         self.assessment = AssessmentIndex([row.video for row in self.rows if not row.uses_embedded],self.subtitles)
         assigned = 0
         for index, paths in grouped.items():
             row = self.rows[index]
-            if len(paths) == 1 and not row.matches and not row.skipped and not row.uses_embedded:
+            if suggest and len(paths) == 1 and not row.matches and not row.skipped and not row.uses_embedded:
                 row.matches.append(ReviewMatch(paths[0], score=similarity(row.video, paths[0]), manual=True))
                 assigned += 1
         self._replan()

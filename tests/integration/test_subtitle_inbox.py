@@ -25,8 +25,8 @@ class InboxTests(unittest.TestCase):
         folder=self.client.call('app.state')['summary']['folderId']
         self.client.job('scan.start',{'folderId':folder,'recursive':True,'move':False})
         summary=self.client.call('app.state')['summary'];self.context={'scanId':summary['scanId'],'revision':summary['revision']}
-    def arm(self, manual=False):
-        self.client.call('subtitle.open',self.context)
+    def arm(self, manual=False, target=None):
+        self.client.call('subtitle.open',self.context if target is None else {**self.context,'rowId':target,'external':True})
         task=self.client.call('online.query')['tasks'][0]['taskId']
         provider='zimuku' if manual else 'subhd'
         self.client.call('online.start',{'taskId':task,'query':'Atlas','provider':provider})
@@ -47,7 +47,7 @@ class InboxTests(unittest.TestCase):
         self.client.call('online.download',{'taskIds':[task],'acknowledged':True})
         arm=next(frame for frame in reversed(self.client.events) if frame.get('type')=='browser.arm')
         return arm
-    def offer(self,arm,malicious=False):
+    def offer(self,arm,malicious=False,names=()):
         offer=uuid4().hex;origin='https://zimuku.org' if 'zimuku' in arm['url'] else 'https://subhd.me'
         frame={'type':'download.offer','taskId':arm['taskId'],'effectId':arm['effectId'],'generation':arm['generation'],
                'offerId':offer,'url':origin+'/file.zip','page':arm['url'],'name':'中英字幕.zip','mime':'application/zip','total':1000}
@@ -56,12 +56,85 @@ class InboxTests(unittest.TestCase):
         accept=self.client.wait(lambda value:value.get('type')=='browser.accept')
         incoming=self.profile/'subtitles/.incoming';incoming.mkdir(exist_ok=True)
         with zipfile.ZipFile(incoming/(offer+'.part'),'w') as archive:
-            archive.writestr('../escape.srt' if malicious else 'Atlas.chs.srt',SRT)
+            for name in names or ['../escape.srt' if malicious else 'Atlas.chs.srt']:
+                archive.writestr(name,SRT)
         self.client.feed({'type':'download.result','artifactId':accept['artifactId'],'status':'completed'})
         for _ in range(1000):
             state=self.client.call('app.state')
             if not state['busy']:break
         return accept['artifactId'],frame
+    def test_explicit_match_keeps_embedded_and_can_reuse_an_import_after_rescan(self):
+        from tests.media_fixtures import mkv
+        movie=mkv(self.media/'2026.2160p.AMZN.WEB-DL.DDP5.1.DV.HDR.H.265.mkv',
+                  [('zho','简体中文',False)]+[('eng','English '+str(i),False) for i in range(31)])
+        before=movie.read_bytes()
+        self.client.call('embedded.configure',{'enabled':True,'language':'chinese'})
+        folder=self.client.call('app.state')['summary']['folderId']
+        def scan():
+            self.client.job('scan.start',{'folderId':folder,'recursive':True,'move':False})
+            current=self.client.call('app.state')['summary']
+            self.context={'scanId':current['scanId'],'revision':current['revision']}
+            row=next(row for row in self.client.call('review.query',self.context)['rows'] if row['video']['name']==movie.name)
+            self.assertTrue(row['embeddedSatisfied'])
+            return row['rowId']
+        row_id=scan()
+        arm=self.arm(target=row_id)
+        identifier,_=self.offer(arm,names=['Clayface.2026.1080p.WEB-DL.chs.srt'])
+        target=self.client.call('online.downloads')['rows'][0]['target']
+        self.assertEqual(target,{**self.context,'rowId':row_id})
+        params={**target,'taskId':arm['taskId'],'artifactId':identifier,'acknowledged':True}
+        with self.assertRaisesRegex(RuntimeError,'CONFIRMATION_REQUIRED'):
+            self.client.call('online.match',{**params,'acknowledged':False})
+        with self.assertRaisesRegex(RuntimeError,'STALE_REVIEW'):
+            self.client.call('online.match',{**params,'rowId':'video-2' if row_id=='video-1' else 'video-1'})
+        result=self.client.job('online.match',params)
+        self.assertFalse(result['choose'])
+        with self.assertRaisesRegex(RuntimeError,'STALE_REVIEW'):
+            self.client.call('online.match',params)
+        for again in (False,True):
+            if again:scan()
+            active=self.client.call('online.downloads')['rows'][0]
+            self.assertTrue(active['imported'])
+            result=self.client.job('online.match',{**active['target'],'artifactId':identifier,'acknowledged':True})
+            row=self.client.details({**active['target'],'revision':result['revision']})
+            self.assertEqual(len(row['embedded']['tracks']),32)
+            self.assertEqual(row['state'],'需确认')
+            self.assertEqual(len(row['subtitles']),1)
+            self.assertEqual(row['importedCandidateCount'],1)
+            self.assertFalse(row['embeddedSatisfied'])
+        self.assertEqual(movie.read_bytes(),before)
+        self.assertFalse(list(self.media.glob('*.srt')))
+
+    def test_match_filtered_by_download_and_protects_existing_review(self):
+        arm=self.arm()
+        identifier,_=self.offer(arm,names=['Atlas.S01E01.en.srt','Atlas.S01E01.chs.srt'])
+        context={**self.context,'rowId':'video-1'}
+        result=self.client.job('online.match',{**context,'taskId':arm['taskId'],'artifactId':identifier,'acknowledged':True})
+        self.assertTrue(result['choose'])
+        context['revision']=result['revision']
+        self.assertEqual(self.client.details(context)['matchCount'],0)
+        page=self.client.job('review.candidates',{**context,'artifactId':identifier})
+        self.assertEqual(len(page['entries']),2)
+        other=self.client.job('review.candidates',{**context,'artifactId':uuid4().hex})
+        self.assertEqual(other['entries'],[])
+        self.client.job('review.assign',{**context,'subtitleId':page['entries'][0]['subtitleId']})
+        context['revision']=self.client.call('app.state')['summary']['revision']
+        selected=self.client.details(context)['subtitles']
+        again=self.client.job('online.match',{**context,'artifactId':identifier,'acknowledged':True})
+        self.assertTrue(again['choose'])
+        context['revision']=again['revision']
+        self.assertEqual(self.client.details(context)['subtitles'],selected)
+
+    def test_match_rejects_cross_episode_and_changed_video(self):
+        identifier,_=self.offer(self.arm(),names=['Atlas.S01E02.chs.srt'])
+        params={**self.context,'rowId':'video-1','artifactId':identifier,'acknowledged':True}
+        with self.assertRaisesRegex(RuntimeError,'MISMATCH'):
+            self.client.job('online.match',params)
+        (self.media/'Atlas.S01E001.mkv').write_bytes(b'changed')
+        with self.assertRaisesRegex(RuntimeError,'STALE_REVIEW'):
+            self.client.job('online.match',params)
+        self.assertFalse(self.client.call('online.downloads')['rows'][0]['imported'])
+
     def test_download_extract_restart_import_confirm_execute_undo(self):
         identifier,frame=self.offer(self.arm(manual=True))
         records=self.client.call('online.downloads')['rows'];self.assertEqual(records[0]['status'],'ready')

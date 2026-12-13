@@ -1,26 +1,97 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>映序 · 查找字幕</title><link rel="stylesheet" href="css/online.css"><link rel="stylesheet" href="css/subtitle-quality.css"></head>
-<body>
-<header><div><span class="brand">映序</span><span class="eyebrow">查找字幕</span></div>
-<h1>查找并下载字幕</h1>
-<div class="search"><input id="query" maxlength="200" aria-label="电影或剧集名称" placeholder="电影或剧集名称">
-<select id="provider" aria-label="字幕来源"><option value="zimuku">字幕库 · 首选</option><option value="srtku">字幕库 · 备用</option><option value="subhd">SubHD · 备用来源</option><option value="subhd-one">SubHD · 备用线路</option></select>
-<select id="language" aria-label="字幕语言偏好"><option value="bilingual">中英双语优先</option><option value="zh-Hans">简体中文优先</option><option value="zh-Hant">繁体中文优先</option><option value="en">英语优先</option></select>
-<button id="search" class="primary">查找字幕</button><button id="cancel" hidden>取消查找</button></div>
-<p id="notice" role="status">核对片名后，点击查找字幕。</p></header>
-<aside><nav class="pages"><button id="previous" aria-label="上一页">←</button><span id="page">0 个视频</span><button id="next" aria-label="下一页">→</button></nav>
-<label for="tasks">待查找的视频</label><select id="tasks" size="5" aria-label="选择视频"></select>
-<div class="section"><h2>推荐结果</h2><button id="refresh">刷新状态</button></div>
-<p id="phase">等待选择</p><button id="try-backup" hidden>试试备用来源</button><div id="candidates"></div><nav class="pages"><button id="candidate-prev">上一页</button><button id="candidate-next">下一页</button></nav>
-<button id="use-page" class="primary" hidden>下载右侧页面的字幕</button>
-<button id="resume-queue" hidden>继续上次下载队列</button><button id="download-selected" class="primary" hidden>下载本页已选</button>
-<div class="section"><h2>下载暂存</h2><button id="open-cache">打开缓存</button></div>
-<div id="downloads"></div><nav class="pages"><button id="downloads-prev">上一页</button><button id="downloads-next">下一页</button></nav>
-<button id="import-ready" hidden>将本页已下载字幕加入工作台</button>
-</aside>
-<section class="browser-placeholder"><div>网站浏览</div><p>确认搜索后，字幕网站会显示在这里。</p></section>
-<dialog id="confirmation"><h2 id="confirmation-title"></h2><p id="confirmation-body"></p><form method="dialog"><button value="cancel">取消</button><button class="primary" value="confirm">确认</button></form></dialog>
-<script type="module" src="js/online.js"></script></body></html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>映序 · 查找字幕</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/subtitle-quality.css">
+  <link rel="stylesheet" href="css/online.css">
+  <link rel="stylesheet" href="css/interaction.css">
+</head>
+<body class="online-app">
+  <header>
+    <div class="online-title">
+      <span class="online-logo" data-icon="logo" aria-hidden="true"></span>
+      <span class="brand">映序</span>
+      <h1>在线字幕</h1>
+      <span id="source-status" role="status">正在读取任务</span>
+    </div>
+    <div class="search" role="search" aria-label="查找字幕">
+      <div class="query-wrap">
+        <span data-icon="search" aria-hidden="true"></span>
+        <input id="query" maxlength="200" aria-label="电影或剧集名称" placeholder="电影或剧集名称" autocomplete="off" disabled>
+        <button id="erase-query" class="flat" aria-label="清空片名" hidden><span data-icon="x"></span></button>
+      </div>
+      <div class="provider-wrap">
+        <select id="provider" aria-label="字幕来源" disabled>
+          <option value="zimuku">字幕库 · 首选</option><option value="srtku">字幕库 · 备用</option>
+          <option value="subhd">SubHD · 备用来源</option><option value="subhd-one">SubHD · 备用线路</option>
+        </select>
+        <button id="provider-toggle" class="flat" disabled>暂停来源</button>
+      </div>
+      <select id="language" aria-label="字幕语言偏好" disabled>
+        <option value="bilingual">中英双语优先</option><option value="zh-Hans">简体中文优先</option>
+        <option value="zh-Hant">繁体中文优先</option><option value="en">英语优先</option>
+      </select>
+      <button id="search" class="primary" disabled>查找字幕</button><button id="cancel" hidden>取消查找</button>
+    </div>
+    <div class="hint"><span data-icon="info"></span><p id="notice" role="status">核对片名后，点击查找字幕。</p></div>
+  </header>
+  <aside aria-label="视频和下载">
+    <div id="task-list" hidden>
+      <nav class="pages" aria-label="视频分页">
+        <label for="tasks">待查找的视频</label>
+        <span id="page"></span>
+        <button id="previous" class="square" aria-label="上一页视频" hidden><span data-icon="left"></span></button>
+        <button id="next" class="square" aria-label="下一页视频" hidden><span data-icon="arrow"></span></button>
+      </nav>
+      <select id="tasks" size="5" aria-label="选择视频"></select>
+    </div>
+    <div class="section">
+      <h2 id="result-title">推荐结果</h2>
+      <button id="refresh" class="flat"><span data-icon="refresh"></span>刷新状态</button>
+    </div>
+    <p id="phase" role="status">等待读取</p>
+    <button id="try-backup" hidden><span data-icon="globe"></span>试试备用来源</button>
+    <div id="candidates"></div>
+    <nav class="pages" aria-label="推荐结果分页" hidden>
+      <button id="candidate-prev"><span data-icon="left"></span>上一页</button>
+      <span id="candidate-page"></span><button id="candidate-next">下一页<span data-icon="arrow"></span></button>
+    </nav>
+    <button id="use-page" class="primary" hidden><span data-icon="transfer"></span>下载右侧页面的字幕</button>
+    <button id="resume-queue" hidden>继续上次下载队列</button>
+    <button id="download-selected" class="primary" hidden><span data-icon="transfer"></span>下载本页已选</button>
+    <div class="section downloads-heading">
+      <h2>下载暂存</h2>
+      <button id="open-cache" class="flat"><span data-icon="folder"></span>打开缓存</button>
+    </div>
+    <div id="downloads"></div>
+    <div id="no-downloads" class="note" hidden><span data-icon="inbox"></span>下载完成后，在这里直接匹配视频。</div>
+    <nav class="pages" aria-label="暂存分页" hidden>
+      <button id="downloads-prev"><span data-icon="left"></span>上一页</button>
+      <span id="downloads-page"></span><button id="downloads-next">下一页<span data-icon="arrow"></span></button>
+    </nav>
+    <button id="import-ready" hidden><span data-icon="pair"></span>将本页已下载字幕加入工作台</button>
+  </aside>
+  <section class="browser-placeholder" aria-label="字幕网站浏览区">
+    <div class="web-art" aria-hidden="true">
+      <div class="web-sheet"><i></i><i></i><i></i></div>
+      <div class="web-window">
+        <div class="web-bar"><i></i><i></i><i></i></div>
+        <span data-icon="play"></span>
+        <div class="web-line"><i></i><i></i></div>
+      </div>
+      <div class="web-lens" data-icon="search"></div>
+    </div>
+    <h2 id="browser-title">准备查找字幕</h2>
+    <p id="browser-text">核对片名和来源，点击「查找字幕」后在这里浏览网站。</p>
+  </section>
+  <dialog id="confirmation" aria-labelledby="confirmation-title" aria-describedby="confirmation-body">
+    <h2 id="confirmation-title"></h2><p id="confirmation-body"></p>
+    <form method="dialog"><button value="cancel" autofocus>取消</button><button class="primary" value="confirm">确认</button></form>
+  </dialog>
+  <script type="module" src="js/online.js"></script>
+</body>
+</html>

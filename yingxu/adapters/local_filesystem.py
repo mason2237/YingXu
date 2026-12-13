@@ -12,7 +12,7 @@ def collect_media(folder: Path, recursive: bool = True, *, should_stop=None,
     if recursive:
         for current, dirs, files in os.walk(folder, onerror=on_error or (lambda _error: None)):
             check_cancelled(should_stop)
-            dirs.sort(key=str.casefold)
+            dirs[:] = sorted((d for d in dirs if not d.casefold().endswith(('.pandl','.part','.incomplete'))),key=str.casefold)
             for filename in files:
                 check_cancelled(should_stop)
                 visited += 1
@@ -66,6 +66,8 @@ class LocalFilesystem:
         return not path.is_symlink() and path.resolve(strict=True).is_relative_to(root)
 
     def directory_mark(self, folder):
+        if any(p.casefold().endswith(('.pandl','.part','.incomplete')) for p in Path(folder).parts):
+            raise ValueError('这是未完成的下载目录，请等待下载完成后再扫描。')
         from .legacy_operations import dir_mark
         mark = dir_mark(folder)
         with os.scandir(folder):

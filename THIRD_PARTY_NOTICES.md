@@ -35,3 +35,8 @@ PresentMon 2.6.0 and PyWinRT are optional development diagnostics under their ow
 Historical Qt release notices remain in the corresponding Git tags, including v0.10.0-rc.1. Original license documents retained for that history do not mean Qt is shipped by this release.
 
 See `docs/DEPENDENCIES.md` for versions, corresponding upstream source links and rebuild instructions. Each third-party license remains authoritative; this summary does not replace the original texts.
+
+
+## Independent download engine
+
+pan-engine 1.1.0-yx4 is a separate command-line program based on [MoyerZhang-Claude/link-downloader](https://github.com/MoyerZhang-Claude/link-downloader/tree/c510f7a4f0d7db43c901e17297271d95b719175e/pan). It remains under GPLv3, outside the PolyForm terms for YingXu. The Windows package includes tools/GPL-3.0.txt, tools/pan-engine-source.zip, tools/YINGXU-CHANGES.md and tools/go-dependencies.zip. These include the modified module, build instructions and dependency notices. The desktop application stores optional BT preferences and reapplies them at startup.

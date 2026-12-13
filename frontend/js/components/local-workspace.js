@@ -1,6 +1,7 @@
 import {el,button,iconNode} from './icons.js';
 import {applyPrototypeMode} from './prototype-mode.js';
 import {prepareNeedsDialog, SubtitleNeedsPanel} from './subtitle-needs.js';
+import {perform} from './interaction.js';
 
 const $ = id => document.getElementById(id);
 const pageControls = prefix => {
@@ -19,9 +20,9 @@ export function prepareLocalWorkspace() {
   const options = button('扫描选项','subtle-button',null,'settings');options.id = 'scan-options-button';$('scan-button').before(options);
   const online = button('在线字幕','secondary',null,'search');online.id = 'online-subtitles-button';online.title = '为未匹配的视频批量查找字幕，打开后确认搜索';online.disabled = true;
   document.querySelector('.page-heading').append(online);
-  const inbox=button('下载暂存','subtle-button');inbox.id='subtitle-inbox';document.querySelector('.page-heading').append(inbox);
+  const inbox=button('下载暂存','subtle-button',null,'inbox');inbox.id='subtitle-inbox';document.querySelector('.page-heading').append(inbox);
   const reveal = button('','icon-button',null,'folder');reveal.id = 'open-folder-button';reveal.setAttribute('aria-label','打开所选文件夹');reveal.disabled = true;$('dataset-button').before(reveal);
-  document.querySelector('.footer-mode').textContent = '仅在本地处理 · 不上传文件';
+  document.querySelector('.footer-mode').textContent = '预览确认后才会整理字幕';
   const warnings = el('details','scan-notice');warnings.id = 'scan-warnings';warnings.hidden = true;
   const messages = el('ul');messages.id = 'scan-warning-items';warnings.append(el('summary'),messages);document.querySelector('.collection').prepend(warnings);
   const draft=el('div','notice');draft.id='draft-notice';draft.hidden=true;document.querySelector('.collection').prepend(draft);
@@ -30,7 +31,7 @@ export function prepareLocalWorkspace() {
   const recoveryOpen=button('查看任务','secondary');recoveryOpen.id='recovery-open';recovery.append(recoveryText,recoveryOpen);document.querySelector('.collection').prepend(recovery);
   const actions = el('div','footer-actions');$('preview-button').before(actions);
   const stop = button('取消扫描','stop-task',null,'x');stop.id = 'stop-task';stop.hidden = true;actions.append(stop,$('preview-button'));
-  $('preview-dialog').querySelector('.confirmation-strip > span').textContent = '只执行本次核对的固定计划；文件发生变化时会阻止操作，已有文件不会被覆盖。';
+  $('preview-dialog').querySelector('.confirmation-strip > span').textContent = '只执行本次预览中的变更。文件发生变化会中止操作，已有文件不会被覆盖。';
   $('execute-button').replaceChildren(iconNode('check'),document.createTextNode('确认整理'));
   $('execute-button').title = '请先核对目标并勾选确认';
   $('history-dialog').querySelector('.eyebrow').textContent = '保存在本机';
@@ -38,9 +39,9 @@ export function prepareLocalWorkspace() {
   const chooser = el('select','history-chooser');chooser.id = 'history-record';chooser.setAttribute('aria-label','选择本地整理记录');$('history-title').after(chooser);
   const warning = el('div','notice error');warning.id = 'history-warning';warning.hidden = true;$('history-content').before(warning);
   const tools=el('div','history-operation-tools');tools.id='history-operation-tools';tools.hidden=true;
-  for(const [id,label] of [['resume-record','核对并继续'],['undo-record','预览撤销'],['archive-record','稍后处理'],['operation-cache','打开恢复缓存']]){const control=button(label,'secondary');control.id=id;tools.append(control);}
+  for(const [id,label,icon] of [['resume-record','核对并继续','play'],['undo-record','预览撤销','undo'],['archive-record','稍后处理','history'],['operation-cache','打开恢复缓存','folder']]){const control=button(label,'secondary',null,icon);control.id=id;tools.append(control);}
   $('history-content').before(tools);
-  const exportButton = button('导出记录','secondary');exportButton.id = 'export-record';
+  const exportButton = button('导出记录','secondary',null,'transfer');exportButton.id = 'export-record';
   $('history-dialog').querySelector('.dialog-footer').prepend(pageControls('history'),exportButton);
   $('candidate-dialog').querySelector('.dialog-footer').prepend(pageControls('candidate'));
   const dialog = el('dialog','compact-dialog');dialog.id = 'scan-options-dialog';dialog.setAttribute('aria-labelledby','scan-options-title');
@@ -63,16 +64,17 @@ export function prepareLocalWorkspace() {
 }
 
 export class LocalWorkspace {
-  constructor({adapter,store,dialogs,feedback,load,toast,update}) {
-    Object.assign(this,{adapter,store,dialogs,feedback,load,toast,update});this.lastJob = null;
-    this.needs=new SubtitleNeedsPanel({adapter,store,dialogs,load,toast});
+  constructor({adapter,store,dialogs,feedback,load,toast,update,inspectRow}) {
+    Object.assign(this,{adapter,store,dialogs,feedback,load,toast,update,inspectRow});this.lastJob = null;
+    this.needs=new SubtitleNeedsPanel({adapter,store,dialogs,load,toast,inspectRow});
     adapter.readOptions = () => ({recursive:$('recursive-setting').checked,move:$('move-setting').checked});
-    $('subtitle-inbox').addEventListener('click',()=>adapter.request('subtitle.inbox').catch(error=>toast(error.message,{tone:'error'})));
-    $('online-subtitles-button').addEventListener('click',() => this.openSubtitles());
-    $('recovery-open').addEventListener('click',()=>dialogs.history(true).catch(error=>toast(error.message,{tone:'error'})));
+    const bind=(id,task)=>$(id).addEventListener('click',e=>perform(e.currentTarget,task).catch(error=>toast(error.message,{tone:'error'})));
+    bind('subtitle-inbox',()=>adapter.request('subtitle.inbox'));
+    bind('online-subtitles-button',()=>this.openSubtitles(store.summary.counts?.all===1?store.selectedId:undefined));
+    bind('recovery-open',()=>dialogs.history(true));
     $('scan-options-button').addEventListener('click',() => dialogs.open('scan-options'));
     $('scan-options-start').addEventListener('click',async () => {await dialogs.modals['scan-options'].close();load('scan').catch(error => toast(error.message,{tone:'error'}));});
-    $('open-folder-button').addEventListener('click',() => adapter.request('file.reveal',{fileId:store.summary.folderId}).catch(error => toast(error.message,{tone:'error'})));
+    bind('open-folder-button',() => adapter.request('file.reveal',{fileId:store.summary.folderId}));
     $('stop-task').addEventListener('click',async () => {
       const job = adapter.state?.job;if (!job) return;$('stop-task').disabled = true;
       try {await adapter.request(job.kind === 'scan' ? 'scan.cancel' : 'job.stop',{jobId:job.jobId});}
@@ -94,10 +96,14 @@ export class LocalWorkspace {
     adapter.addEventListener('error',event => toast(event.detail,{tone:'error'}));
     adapter.addEventListener('backend',event => {
       const {job,busy} = event.detail;
-      if (busy && job?.status === 'running') {
+      if (busy && job?.status === 'running' && !(job.kind==='cache_cleanup'&&$('cache-panel')?.open)) {
         if (job.jobId !== this.lastJob) {feedback.startLoading();this.lastJob = job.jobId;}
         feedback.setLoading(job);feedback.workflow(job.kind === 'scan' ? 1 : job.kind === 'apply' ? 3 : 2);
       } else if (!store.loading) feedback.endLoading();
+      if(job?.kind==='match_download'&&!busy&&job.status!=='running'&&this.lastMatch!==job.jobId){
+        this.lastMatch=job.jobId;
+        this.showMatch(job).catch(error=>toast(error.message,{tone:'error'}));
+      }
       if (job?.kind === 'import' && !busy && job.status !== 'running' && this.lastImport !== job.jobId) {
         this.lastImport = job.jobId;
         // Native imports have no waiting JS request; refresh the actual review once.
@@ -112,17 +118,34 @@ export class LocalWorkspace {
       update();this.sync();dialogs.syncExecution();
     });
     window.addEventListener('keydown',event => {
+      if(document.body.dataset.page==='downloads')return;
       if (event.isComposing || document.querySelector('dialog[open]')) return;
       if (event.ctrlKey && event.key.toLowerCase() === 'o') {event.preventDefault();if (!store.busy) load('choose');}
       if (event.key === 'F5') {event.preventDefault();if (!store.busy && store.summary.folderId) load('scan');}
     });
   }
   restoreOptions() {const summary = this.adapter.state?.summary, options = summary?.options;if (options) {$('recursive-setting').checked = options.recursive;$('move-setting').checked = options.move;}if (summary?.embeddedOptions) {$('embedded-enabled').checked = summary.embeddedOptions.enabled;$('embedded-language').value = summary.embeddedOptions.language;}}
+  async showMatch(job){
+    await globalThis.yingxuHost?.workspace?.focusReview?.();
+    if(job.status!=='completed')throw Error(job.message||'未能匹配，请核对暂存字幕。');
+    const result=await this.adapter.jobResult(job.jobId);
+    if(document.body.dataset.page==='downloads')$('mode-local').click();
+    await this.load('restore');
+    if(this.store.summary.scanId!==result.scanId||this.store.summary.revision!==result.revision)
+      throw Error('工作台内容已变化，请核对当前影片。');
+    await this.inspectRow(result.rowId);
+    if(this.store.details?.rowId!==result.rowId)throw Error('请重新选择这部影片核对字幕。');
+    if(result.choose)await this.dialogs.candidates(result.artifactId);
+    else{
+      $('inspector-actions').querySelector('button')?.focus({preventScroll:true});
+      this.toast('已选中下载的字幕，请核对后预览。',{tone:'success'});
+    }
+  }
   async openSubtitles(rowId) {
     if (this.store.busy || this.openingSubtitles) return;
     this.openingSubtitles = true;this.sync();
     try {
-      const result = await this.adapter.request('subtitle.open',this.store.params(rowId ? {rowId} : {}));
+      const result = await this.adapter.request('subtitle.open',this.store.params(rowId ? {rowId,external:true} : {}));
       this.toast(`已打开在线字幕 · 本批 ${result.taskCount} 个视频${result.remaining ? `，另有 ${result.remaining} 个待后续处理` : ''}，确认搜索后才会联网`);
     } catch (error) {this.toast(error.message,{tone:'error'});}
     finally {this.openingSubtitles = false;this.sync();}

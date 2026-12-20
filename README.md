@@ -4,12 +4,15 @@
 
 <h1 align="center">映序 YingXu</h1>
 
+<p align="center"><strong>简体中文</strong> &nbsp;·&nbsp; <a href="README.en.md">English</a></p>
+
 <p align="center">
-  <strong>下载整季剧集，逐集配好字幕。整理本地片库，只补缺的那几集。</strong>
+  <strong>下载整季剧集，逐集配好字幕。整理本地片库，只补缺的那几集。</strong><br>
+  <strong>Match subtitles for an entire season or fill in the gaps in your library.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/mason2237/YingXu/releases/download/v1.0.0/YingXu-1.0.0-windows-x64.zip"><strong>下载 Windows 版 · 1.0.0</strong></a>
+  <a href="https://github.com/mason2237/YingXu/releases/download/v1.0.0/YingXu-1.0.0-windows-x64.zip"><strong>下载 Windows 版 / Download for Windows · 1.0.0</strong></a>
   &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.0.0">更新说明</a>
   &nbsp; · &nbsp; <a href="docs/DOWNLOAD_CENTER.zh-CN.md">下载与配对指南</a>
   &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.0.0/YingXu-1.0.0-SHA256.txt">SHA-256</a>
@@ -18,6 +21,8 @@
 <p align="center">Windows 11 x64 · 免安装 · 完整解压后双击 <code>YingXu.exe</code></p>
 
 映序是 Windows 上的视频下载与字幕管理器。你可以在 **下载中心** 添加网盘分享、磁力链接或种子文件，也可以把已有的视频文件夹拖进 **字幕工作台**，一次看清哪些字幕已匹配、哪些还要找。
+
+YingXu is a Windows video downloader and subtitle manager. Open a cloud share, magnet link or torrent in **Downloads**, or drag a folder into the **Subtitle Workspace** to see which episodes still need subtitles. [Read the English guide →](README.en.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/v1-workspace-dark.webp">

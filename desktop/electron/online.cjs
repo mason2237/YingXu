@@ -3,10 +3,11 @@ const {BrowserWindow,WebContentsView,ipcMain}=require('electron');
 const {randomUUID}=require('node:crypto');
 const path=require('node:path');
 const fs=require('node:fs');
-const MAX_DOWNLOAD_BYTES=64*1024*1024;
-const MAX_SESSION_BYTES=256*1024*1024;
+const {MIB,MAX_SESSION_BYTES,downloadLimit}=require('./subtitle-limits.cjs');
 const WAIT_FOR_DOWNLOAD_MS=90000;
 const DOWNLOAD_IDLE_MS=30000;
+const VERIFICATION_POLL_MS=750;
+const VERIFICATION_TIMEOUT_MS=5*60*1000;
 
 const ACTIONS=new Set(['online.query','online.configure','online.start','online.cancel','online.candidates','online.select','online.openCandidate',
   'online.resumeQueue','online.usePage','online.download','online.downloads','online.retryDownload','online.discardDownload','online.compactDownload','online.import','online.cache',
@@ -28,7 +29,7 @@ function zimukuDownloadRedirect(url,page,hosts,grant) {
 }
 
 class OnlineWindow {
-  constructor({request,write,appearance,icon,incoming,diagnostics=false}) {
+  constructor({request,write,appearance,setLanguage,icon,incoming,diagnostics=false}) {
     Object.assign(this,{request,write,appearance,icon,incoming,diagnostics});
     this.window=null;this.view=null;this.ticket=null;this.timer=null;this.epoch=0;
     this.grant=null;this.grantTimer=null;this.offers=new Map();this.received=0;this.downloadCount=0;
@@ -36,11 +37,17 @@ class OnlineWindow {
       if(!this.window||event.sender!==this.window.webContents||event.senderFrame!==this.window.webContents.mainFrame||
          event.senderFrame.origin!=='yingxu://app'||!ACTIONS.has(action))throw Error('UNTRUSTED_ONLINE_FRAME');
       if(Buffer.byteLength(JSON.stringify(params),'utf8')>4096)throw Error('INVALID_ONLINE_REQUEST');
+      if(['online.start','online.cancel','online.usePage','online.provider'].includes(action))this.clearVerification();
       return this.request(action,params);
     });
     ipcMain.handle('yingxu:online:appearance',event=>{
       if(!this.window||event.sender!==this.window.webContents||event.senderFrame!==this.window.webContents.mainFrame)throw Error('UNTRUSTED_ONLINE_FRAME');
       return this.appearance();
+    });
+    ipcMain.handle('yingxu:online:language',(event,value)=>{
+      if(!this.window||event.sender!==this.window.webContents||event.senderFrame!==this.window.webContents.mainFrame||
+         event.senderFrame.origin!=='yingxu://app'||!['zh-CN','en'].includes(value))throw Error('INVALID_UI_LANGUAGE');
+      return setLanguage(value);
     });
   }
   async show() {
@@ -104,13 +111,59 @@ class OnlineWindow {
   changed(){if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:changed');}
   appearanceChanged(){if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:appearance',this.appearance());}
   notice(message){if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:notice',message);}
-  stop(){this.epoch++;clearTimeout(this.timer);this.ticket=null;if(this.view&&!this.view.webContents.isDestroyed())this.view.webContents.stop();}
+  stop(){this.epoch++;this.clearVerification();clearTimeout(this.timer);this.ticket=null;if(this.view&&!this.view.webContents.isDestroyed())this.view.webContents.stop();}
+  verificationState(watch,state){
+    if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:verification',
+      {taskId:watch.taskId,epoch:watch.epoch,state});
+  }
+  clearVerification(){
+    const watch=this.verification;
+    if(!watch)return;
+    clearTimeout(watch.timer);this.verification=null;
+    this.verificationState(watch,'clear');
+  }
+  watchVerification(ticket,seen){
+    // The search ticket has ended. Only the read-only page check survives the pause.
+    const watch=this.verification={taskId:ticket.taskId,epoch:this.epoch,hosts:ticket.plan.hosts,
+      probe:ticket.plan.challengeScript,until:Date.now()+VERIFICATION_TIMEOUT_MS,seen};
+    this.verificationState(watch,'waiting');
+    this.scheduleVerification(watch);
+  }
+  scheduleVerification(watch){
+    watch.timer=setTimeout(()=>this.checkVerification(watch),VERIFICATION_POLL_MS);
+  }
+  async checkVerification(watch){
+    if(this.verification!==watch)return;
+    const contents=this.view?.webContents;
+    if(!contents||contents.isDestroyed()||Date.now()>=watch.until||this.ticket||this.grant)return this.clearVerification();
+    const url=contents.getURL();
+    if(!safeHttps(url,watch.hosts))return this.clearVerification();
+    let challenge;
+    if(!contents.isLoadingMainFrame()){
+      try{challenge=await contents.executeJavaScript(watch.probe);}catch{/* Page changed during the check. */}
+    }
+    if(this.verification!==watch)return;
+    if(contents.isDestroyed()||Date.now()>=watch.until)return this.clearVerification();
+    if(challenge===true)watch.seen=true;
+    const clear=watch.seen&&challenge===false&&!contents.isLoadingMainFrame()&&contents.getURL()===url;
+    if(clear&&watch.lastClear===url){
+      this.verificationState(watch,'ready');return;
+    }
+    watch.lastClear=clear?url:null;
+    this.scheduleVerification(watch);
+  }
+  pauseForVerification(ticket,seen){
+    if(this.ticket!==ticket)return;
+    const message=seen?'请在右侧完成网站验证，然后再点一次「查找字幕」。':'请核对右侧页面，完成验证后再点一次「查找字幕」。';
+    this.finish(ticket,{status:'manual',message});
+    this.watchVerification(ticket,seen);
+  }
   async search(frame) {
     const epoch=this.epoch;await this.show();if(epoch!==this.epoch)return;this.stop();
     if(!frame.plan||!Array.isArray(frame.plan.hosts)||!safeHttps(frame.plan.home,frame.plan.hosts))throw Error('INVALID_PROVIDER_PLAN');
     const ticket=this.ticket={...frame,submitted:false};this.hosts=frame.plan.hosts;
     this.view.setVisible(true);
-    this.timer=setTimeout(()=>{if(this.ticket===ticket)this.finish(ticket,{status:'manual',message:'请在右侧完成网站验证或核对页面，再点击继续查找。'});},20000);
+    this.timer=setTimeout(()=>this.pauseForVerification(ticket,false),20000);
     if(frame.resume&&safeHttps(this.view.webContents.getURL(),frame.plan.hosts))await this.documentReady();
     else await this.view.webContents.loadURL(frame.plan.home);
   }
@@ -120,6 +173,7 @@ class OnlineWindow {
     if(value.final||['manual','failed'].includes(value.status)){clearTimeout(this.timer);this.ticket=null;this.changed();}
   }
   fail(message){
+    this.clearVerification();
     if(this.ticket)this.finish(this.ticket,{status:'failed',message});
     else if(this.grant)this.downloadFailed(this.grant,message);
     else this.notice(message);
@@ -130,7 +184,7 @@ class OnlineWindow {
     const challenge=await contents.executeJavaScript(ticket.plan.challengeScript);
     if(this.ticket!==ticket)return;
     if(challenge){
-      this.finish(ticket,{status:'manual',message:'网站需要验证，请在右侧完成后点击继续查找。'});return;
+      this.pauseForVerification(ticket,true);return;
     }
     if(ticket.httpError){this.finish(ticket,ticket.httpError);return;}
     const raw=await contents.executeJavaScript(ticket.plan.candidateScript);
@@ -184,6 +238,7 @@ class OnlineWindow {
     }
   }
   disarm() {
+    this.clearVerification();
     this.epoch++;
     clearTimeout(this.grantTimer);
     this.grant=null;
@@ -198,14 +253,18 @@ class OnlineWindow {
     if(!grant||source!==this.view?.webContents||!safeHttps(page,this.hosts)){
       event.preventDefault();this.notice('请先在映序选择要下载的字幕。');return;
     }
-    if((!safeHttps(url)&&!sameBlob)||item.getTotalBytes()>MAX_DOWNLOAD_BYTES||
-       this.downloadCount>=20||this.received>=MAX_SESSION_BYTES){
+    const name=item.getFilename(),limit=downloadLimit(name);
+    if(item.getTotalBytes()>limit){
+      event.preventDefault();this.downloadFailed(grant,'该格式的单份下载上限为 '+(limit/MIB)+' MiB。');return;
+    }
+    if((!safeHttps(url)&&!sameBlob)||this.downloadCount>=20||this.received>=MAX_SESSION_BYTES||
+       this.received+item.getTotalBytes()>MAX_SESSION_BYTES){
       event.preventDefault();this.downloadFailed(grant,'下载来源、文件大小或本次会话下载量超出限制。');return;
     }
     clearTimeout(this.grantTimer);
     this.grant=null;this.downloadCount++;
     const offerId=randomUUID().replaceAll('-','');
-    const frame={type:'download.offer',...grant,offerId,url,page,name:item.getFilename(),mime:item.getMimeType(),
+    const frame={type:'download.offer',...grant,offerId,url,page,name,mime:item.getMimeType(),
       total:Math.max(0,item.getTotalBytes()),browserTransfer:true};
     if([url,page,frame.name,frame.mime].some(value=>value.length>2048)){
       event.preventDefault();this.downloadFailed(grant,'下载链接或文件名过长，已拒绝。');return;
@@ -247,7 +306,7 @@ class OnlineWindow {
       if(!this.offers.has(offerId))return;
       const bytes=item.getReceivedBytes(),delta=Math.max(0,bytes-value.received);
       this.received+=delta;value.received=bytes;
-      if(bytes>MAX_DOWNLOAD_BYTES||this.received>MAX_SESSION_BYTES)stop('字幕文件超过下载限制。');
+      if(bytes>limit||this.received>MAX_SESSION_BYTES)stop('字幕文件或本次会话超过下载限制。');
       else if(state==='interrupted')stop('下载连接已中断，请重新下载。');
       else if(delta)value.resetTimer();
     });
@@ -257,7 +316,7 @@ class OnlineWindow {
       const bytes=item.getReceivedBytes();
       this.received+=Math.max(0,bytes-value.received);
       if(status!=='completed')stop('字幕文件未能完整接收，请重新下载。');
-      else if(bytes>MAX_DOWNLOAD_BYTES||this.received>MAX_SESSION_BYTES)stop('字幕文件超过下载限制。');
+      else if(bytes>limit||this.received>MAX_SESSION_BYTES)stop('字幕文件或本次会话超过下载限制。');
       else value.publish();
     });
     try{this.write(frame);}catch{stop('无法登记这次下载，请重试。');}

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..domain.errors import ProtocolError
 from ..domain.matching import check_cancelled
-from ..domain.subtitle_document import MAX_BYTES, SubtitleRead
+from ..domain.subtitle_document import MAX_BYTES, MAX_SUP_BYTES, SubtitleRead
 
 ENCODINGS=frozenset({'auto','utf-8','utf-8-sig','utf-16-le','utf-16-be','utf-32-le','utf-32-be','gb18030','big5','shift_jis'})
 BOMS=((codecs.BOM_UTF32_LE,'utf-32'),(codecs.BOM_UTF32_BE,'utf-32'),
@@ -42,17 +42,20 @@ class LocalSubtitleReader:
         format=Path(path).suffix.casefold().lstrip('.')
         with read_handle(path) as stream:
             before=os.fstat(stream.fileno())
-            if before.st_size>MAX_BYTES:
-                return SubtitleRead(format,None,'','',issue='文件超过 8 MiB，未完整检查')
-            parts=[];size=0
-            while block:=stream.read(min(65536,MAX_BYTES+1-size)):
+            bitmap = format == 'sup'
+            limit = MAX_SUP_BYTES if bitmap else MAX_BYTES
+            if before.st_size>limit:
+                return SubtitleRead(format,None,'','',issue=f'文件超过 {limit // (1024 * 1024)} MiB，未完整检查')
+            parts=[];size=0;checksum=hashlib.sha256()
+            while block:=stream.read(min(65536,limit+1-size)):
                 check_cancelled(should_stop);size+=len(block)
-                if size>MAX_BYTES:raise ValueError('字幕大小在读取过程中超过限制')
-                parts.append(block)
+                if size>limit:raise ValueError('字幕大小在读取过程中超过限制')
+                checksum.update(block)
+                if not bitmap:parts.append(block)
             after=os.fstat(stream.fileno())
             if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
                 raise ProtocolError('FILE_CHANGED','读取时字幕发生变化，请重新检查')
-        raw=b''.join(parts);digest=hashlib.sha256(raw).hexdigest()
+        raw=b''.join(parts);digest=checksum.hexdigest()
         if format not in {'srt','ass','ssa','vtt'}:return SubtitleRead(format,'','',digest,bytes_read=size)
         chosen=encoding
         if encoding=='auto':

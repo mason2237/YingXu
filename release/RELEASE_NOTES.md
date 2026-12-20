@@ -1,12 +1,27 @@
-# 映序 1.0.0
+# 映序 YingXu 1.1.0
 
-下载 Windows x64 ZIP，解压到新文件夹，双击 YingXu.exe。请先退出旧版，保留原来的文件夹。1.0 沿用 0.13 的 rc.5 和 rc.6 配置及暂存字幕。
+## 简体中文
 
-- 下载中心支持网盘分享、磁力和本地种子。保存目录、完成后扫描、字幕偏好及 BT 设置会在重启后保留。更改目录只影响新任务。
-- 自动字幕优先中英双语。视频完整下载后才开始配对，拿不准的交给「待处理」。字幕失败可单独重试，已有字幕不会被静默覆盖。
-- 已下载的字幕可以直接点「匹配到当前视频」。即使视频内嵌字幕已满足需求，也能从匹配详情选择外挂。确认前可预览，整理后可撤销。
-- 新增缓存管理、交互动效和本地提示音。音效默认开启，手动关闭后记住选择。公共 Tracker 和文件分块上传默认关闭。
+- **界面语言**　点右上角的 **English** 或 **简体中文** 可切换两个窗口。重启后保留选择，字幕语言偏好保持不变。
+- **大字幕**　在线下载与手动导入支持单份 256 MiB 的 SUP 图形字幕。文字字幕单份上限为 8 MiB，每批源文件和解压后字幕各最多 512 MiB。旧版已下完但未解压的文件可在「下载暂存」点「重新检查缓存」。
+- **网站验证**　在右侧手动完成验证。检测到验证页面消失后，「查找字幕」会亮起，再点一次继续。
+- **其他修复**　修复部分 Windows 路径引起的启动白屏，减少大文件续传时的重复读取。
 
-仅下载已获授权的内容。网站验证仍需本人完成。BT 可能暴露公网 IP。使用本地测试源完成验证，未实测真实网盘扫码和公网下载。Windows 程序未签名，音轨同步需另选本机 FFmpeg。
+**安装与升级**　先退出旧版，下载 `YingXu-1.1.0-windows-x64.zip`，完整解压到新文件夹后双击 `YingXu.exe`。沿用 1.0.0 的配置、暂存字幕和审阅草稿。请保留原目录和备份。可用同页的 SHA-256 文件核对下载。
 
-独立下载引擎基于 MoyerZhang-Claude/link-downloader 的 pan 模块，按 GPLv3 分发。对应源码、构建说明及许可在 tools 目录。映序原创部分沿用 PolyForm Noncommercial 1.0.0。
+## English
+
+- **Interface language** — Select **English** or **简体中文** in the top right. Both windows update together. The choice persists across restarts and leaves your subtitle preferences intact.
+- **Larger subtitles** — Online downloads and manual imports accept SUP bitmap subtitles up to 256 MiB each and text subtitles up to 8 MiB each. A batch can include up to 512 MiB of source files and 512 MiB of extracted subtitles. For a completed download that failed extraction, open **Subtitle inbox** and choose **Recheck cache**.
+- **Website verification** — Complete the challenge on the right. When **Find subtitles** lights up, click it again to resume.
+- **Other fixes** — Fixed a blank window on startup with some Windows paths and reduced repeated reads when resuming large downloads.
+
+**Install or upgrade** — Close the old version. Extract the entire `YingXu-1.1.0-windows-x64.zip` archive into a new folder and run `YingXu.exe`. YingXu reuses settings, cached subtitles and drafts from 1.0.0. Keep a backup. Use the attached SHA-256 file to verify the download.
+
+---
+
+Windows x64 免安装版，未签名。验证码提醒通过了模拟测试，未实测真实网盘登录或公网下载。音轨同步需自行指定 FFmpeg。仅下载已获授权的内容，BT 节点可能看到你的公网 IP。
+
+The portable Windows x64 build is unsigned. Verification reminders were tested with simulations. Live cloud sign-in and public downloads were not tested. Audio sync requires a local FFmpeg executable. Only download authorized content. BitTorrent peers may see your public IP address.
+
+[中文指南](https://github.com/mason2237/YingXu/blob/v1.1.0/README.md) · [English guide](https://github.com/mason2237/YingXu/blob/v1.1.0/README.en.md) · [License](https://github.com/mason2237/YingXu/blob/v1.1.0/LICENSE) · [Download engine source and license](https://github.com/mason2237/YingXu/tree/v1.1.0/pan)

@@ -34,7 +34,7 @@ def version_resource(path):
     # Text accepted by PyInstaller's version-file loader, with zh-CN strings.
     path.write_text(f'''VSVersionInfo(
   ffi=FixedFileInfo(filevers={WINDOWS_VERSION!r}, prodvers={WINDOWS_VERSION!r},
-    mask=0x3f, flags=0x2, OS=0x40004, fileType=0x1, subtype=0, date=(0, 0)),
+    mask=0x3f, flags={2 if '-' in VERSION else 0}, OS=0x40004, fileType=0x1, subtype=0, date=(0, 0)),
   kids=[StringFileInfo([StringTable('080404b0', [
     StringStruct('FileDescription', '映序 · 字幕整理器'),
     StringStruct('FileVersion', '{VERSION}'),

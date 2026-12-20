@@ -3,7 +3,9 @@ function subscribe(channel,callback){const listener=(_event,value)=>callback(val
 contextBridge.exposeInMainWorld('yingxuOnline',{
   request:(action,params)=>ipcRenderer.invoke('yingxu:online:request',action,params),
   appearance:()=>ipcRenderer.invoke('yingxu:online:appearance'),
+  setLanguage:value=>ipcRenderer.invoke('yingxu:online:language',value),
   onChange:callback=>subscribe('yingxu:online:changed',callback),
   onNotice:callback=>subscribe('yingxu:online:notice',callback),
+  onVerification:callback=>subscribe('yingxu:online:verification',callback),
   onAppearance:callback=>subscribe('yingxu:online:appearance',callback),
 });

@@ -1,6 +1,6 @@
 # 分发许可检查
 
-当前版本为 1.0.0。原有组件沿用先前记录，以下补充独立下载引擎的分发材料。
+当前版本为 1.1.0。原有组件沿用先前记录，以下补充独立下载引擎的分发材料。
 范围：实际分发组件的许可兼容性、署名、必要原文和来源校验。
 
 核心业务使用 Python 标准库与原 pymediainfo。独立同步 worker 附 ffsubsync 0.5.1、NumPy、pysubs2、srt、ffmpeg-python、WebRTC VAD 及界面/编码等必要依赖；完整版本、来源摘要和许可见 SYNC_RUNTIME.json 与 licenses/sync-runtime/。这些组件以 MIT/BSD/Apache 等各自许可分发，不改变原创非商业许可。

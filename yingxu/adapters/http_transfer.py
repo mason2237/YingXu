@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from ..domain.matching import check_cancelled
-from .subtitle_downloads import MAX_DOWNLOAD_BYTES
+from .subtitle_downloads import download_limit
+from ..domain.subtitle_document import MIB
 from .subtitle_sites.zimuku import public_https
 
 
@@ -41,15 +42,23 @@ def transfer(record, path, save, stop, report, headers=None, *, opener=None):
         raise ValueError('仅允许公共 HTTPS 下载。')
     opener = opener or build_opener(SafeRedirect())
     path = Path(path)
+    limit = download_limit(path)
     state = dict(record.get('http') or {})
     offset = state.get('offset', 0)
+    if type(offset) is not int or not 0 <= offset <= limit:
+        raise ValueError('续传缓冲大小无效。')
+    checksum = hashlib.sha256()
     if offset and (not path.is_file() or path.stat().st_size < offset):
         raise ValueError('续传缓冲缺失或变短，不能拼接。')
     if offset:
         with path.open('r+b') as stream:
             stream.truncate(offset)
             stream.flush(); os.fsync(stream.fileno())
-        if digest(path) != state.get('digest'):
+        with path.open('rb') as stream:
+            while block := stream.read(256*1024):
+                check_cancelled(stop)
+                checksum.update(block)
+        if checksum.hexdigest() != state.get('digest'):
             raise ValueError('续传缓冲内容已变化，不能拼接。')
     validator = state.get('etag') or state.get('modified')
     if not validator:
@@ -105,15 +114,18 @@ def transfer(record, path, save, stop, report, headers=None, *, opener=None):
                 offset, total = 0, length
             else:
                 raise ValueError(f'未支持的下载响应 HTTP {status}。')
-            if total is not None and not 0 < total <= MAX_DOWNLOAD_BYTES:
-                raise ValueError('下载为空或超过 64 MiB。')
+            if total is not None and not 0 < total <= limit:
+                raise ValueError(f'下载为空或超过该格式的 {limit // MIB} MiB 限制。')
+            if not offset:
+                checksum = hashlib.sha256()
             state = {'offset': offset, 'etag': etag, 'modified': modified, 'total': total, 'url': final_url}
             with path.open('r+b' if offset else 'wb') as output:
                 output.seek(offset)
                 received, checkpoint = offset, offset
                 def persist():
                     output.flush(); os.fsync(output.fileno())
-                    state.update(offset=received, digest=digest(path))
+                    # Keep checkpoint cost linear. Verification re-reads the completed file.
+                    state.update(offset=received, digest=checksum.hexdigest())
                     save(dict(state))
                 persist()
                 try:
@@ -123,14 +135,14 @@ def transfer(record, path, save, stop, report, headers=None, *, opener=None):
                             block = response.read(64*1024)
                         except http.client.IncompleteRead as error:
                             block = error.partial
-                            if block and received+len(block) <= MAX_DOWNLOAD_BYTES:
-                                output.write(block); received += len(block)
+                            if block and received+len(block) <= limit and (total is None or received+len(block)<=total):
+                                output.write(block); checksum.update(block); received += len(block)
                             raise ValueError('下载中断；已保存的有效字节可在重试时核对。') from error
                         if not block:
                             break
-                        if received+len(block) > MAX_DOWNLOAD_BYTES or (total is not None and received+len(block) > total):
+                        if received+len(block) > limit or (total is not None and received+len(block) > total):
                             raise ValueError('下载超过声明长度或限制。')
-                        output.write(block); received += len(block)
+                        output.write(block); checksum.update(block); received += len(block)
                         report(received, total, '正在下载字幕…', 'download')
                         if received-checkpoint >= 1024*1024:
                             persist(); checkpoint = received

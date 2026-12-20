@@ -37,6 +37,8 @@ let tasks=[],selected=null,offset=0,total=0,candidateOffset=0,downloadOffset=0,d
 let busy=false,refreshing=null,refreshQueued=false,downloadBusy=false,changingLanguage=false;
 let candidateTicket=0,downloadTicket=0,taskSignature='',candidateSignature='',downloadSignature='';
 let stopped=new Set(),sourceLanguage='';
+let verification=null,rechecking=null;
+const continueHint='现在可以继续了，请再点一次「查找字幕」。';
 const drafts=new Map();
 const currentTask=()=>tasks.find(t=>t.taskId===selected);
 const providerToggle=$('provider-toggle');
@@ -51,6 +53,7 @@ function backup(){
 }
 function notice(message,tone=''){
   const target=$('notice');
+  target.dataset.resumeNotice=String(message===continueHint);
   if(target.textContent===message && target.dataset.tone===tone)return;
   target.textContent=message;target.dataset.tone=tone;target.scrollTop=0;
   if(tone)reveal(target,4);
@@ -95,6 +98,7 @@ function sync(){
   const task=currentTask(),phase=task?.phase;
   const searching=['searching','capturing'].includes(phase);
   const downloading=downloadPhases.includes(phase);
+  const checking=downloading&&!!rechecking;
   const blocked=busy||downloadBusy||searching||downloading;
   const paused=stopped.has($('provider').value);
   const ready=phase==='review_ready';
@@ -104,10 +108,24 @@ function sync(){
   $('search').disabled=!task||blocked||ready||paused||changingLanguage;
   $('search').title=paused?'当前来源已暂停，请恢复或切换来源':ready?'已下载，在左侧匹配到当前视频':'查找字幕  Enter';
   const resume=phase==='awaiting_user'&&task.query===$('query').value.trim()&&task.provider===$('provider').value;
-  label($('search'),'search',searching?'正在查找':resume?'继续查找':'查找字幕');
+  if(verification&&(verification.taskId!==selected||(!resume&&!searching&&!busy)||paused))verification=null;
+  const verifying=resume&&!!verification;
+  const remind=verifying&&verification.state==='ready'&&!$('search').disabled;
+  const search=$('search');
+  if(remind){
+    if(!search.hasAttribute('data-continue')){
+      search.setAttribute('data-continue','');
+      notice(continueHint,'success');
+    }
+    search.title=continueHint;
+  }else if(search.hasAttribute('data-continue')){
+    search.removeAttribute('data-continue');
+    if($('notice').dataset.resumeNotice==='true')notice(resume?task.reason:'核对片名和来源后，点击「查找字幕」。');
+  }
+  label(search,'search',searching?'正在查找':resume&&!verifying?'继续查找':'查找字幕');
   $('cancel').hidden=!task||(!downloading&&!searchPhases.includes(phase));
   $('cancel').disabled=busy;
-  label($('cancel'),'x',downloading?'取消下载':'取消查找');
+  label($('cancel'),'x',checking?'取消检查':downloading?'取消下载':'取消查找');
   providerToggle.disabled=busy||downloadBusy||downloading;
   providerToggle.setAttribute('aria-pressed',String(paused));
   label(providerToggle,paused?'play':'pause',paused?'恢复来源':'暂停来源');
@@ -115,10 +133,10 @@ function sync(){
   $('task-list').hidden=!tasks.length;
   taskSelection.disabled=busy||pending;
   const status=$('source-status');
-  status.dataset.state=pending?'busy':paused?'paused':ready?'ready':'idle';
-  status.textContent=searching?'正在查找':downloading?'下载中':!task?'下载暂存':paused?'来源已暂停':ready?'可以匹配':phase==='awaiting_user'?'等待操作':'已选视频';
+  status.dataset.state=pending?'busy':paused?'paused':ready||remind?'ready':'idle';
+  status.textContent=searching?'正在查找':checking?'正在检查缓存':downloading?'下载中':!task?'下载暂存':paused?'来源已暂停':ready?'可以匹配':remind?'请再点一次查找字幕':phase==='awaiting_user'?'等待操作':'已选视频';
   $('phase').dataset.state=pending?'busy':task?.providerStopped?'paused':ready?'ready':'idle';
-  $('phase').textContent=task?(labels[phase]||phase):'从字幕工作台选择视频后即可查找。';
+  $('phase').textContent=remind?'点击上方「查找字幕」继续':checking?'正在本地检查和解压字幕…':task?(labels[phase]||phase):'从字幕工作台选择视频后即可查找。';
   $('result-title').textContent=task?'推荐结果':'查找任务';
   $('browser-title').textContent=ready?'字幕已暂存':!task?'管理已下载的字幕':paused?'当前来源已暂停':'准备查找字幕';
   $('browser-text').textContent=ready||!task?'在左侧选择已下载的字幕，点击匹配后回到工作台核对。':
@@ -142,11 +160,13 @@ function sync(){
 }
 async function run(control,action,params,message='',success=''){
   if(busy)return;
+  if(['online.start','online.cancel','online.usePage','online.provider'].includes(action))verification=null;
   busy=true;sync();
   if(message)notice(message);
   try{
     await perform(control,async()=>{
       const result=await call(action,params);
+      if(action==='online.retryDownload'&&params.cacheOnly)rechecking=params.artifactId;
       if(action==='online.start'&&result.taskId){
         drafts.delete(params.taskId);selected=result.taskId;candidateOffset=0;
       }
@@ -164,7 +184,7 @@ async function candidates(page=candidateOffset){
   if(ticket!==candidateTicket||taskId!==selected)return;
   if(!result.rows.length&&page)return candidates(Math.max(0,page-4));
   const task=currentTask();
-  const signature=JSON.stringify([taskId,task.phase,task.selectedCandidateId,total,page,result.total,result.rows]);
+  const signature=JSON.stringify([taskId,task.phase,task.selectedCandidateId,total,page,result.total,result.rows,!!verification]);
   if(signature===candidateSignature)return;
   const direction=page===candidateOffset?0:page>candidateOffset?9:-9;
   candidateOffset=page;candidateSignature=signature;
@@ -186,7 +206,7 @@ async function candidates(page=candidateOffset){
     }
     fragment.append(card);
   }
-  if(!result.rows.length&&task.phase==='awaiting_user'){
+  if(!result.rows.length&&task.phase==='awaiting_user'&&!verification){
     fragment.append(el('p','note','在右侧打开要下载的字幕详情页，再点击下方按钮。'));
   }
   $('candidates').replaceChildren(fragment);
@@ -206,6 +226,7 @@ async function refreshPage(){
   }
   const lastPhase=currentTask()?.phase;
   tasks=result.tasks;total=result.total;downloadBusy=result.downloadBusy;
+  if(!downloadBusy)rechecking=null;
   stopped=new Set(result.stoppedProviders||[]);
   $('resume-queue').hidden=!result.pausedCount;
   label($('resume-queue'),'play','继续上次 '+(result.pausedCount||0)+' 项下载队列');
@@ -228,7 +249,7 @@ async function refreshPage(){
   $('page').textContent=total<=12?total+' 个视频':(Math.floor(offset/12)+1)+' / '+Math.ceil(total/12);
   if(last!==selected||!drafts.has(selected))loadInput();
   const task=currentTask();
-  if(task?.reason&&['failed','interrupted','awaiting_user'].includes(task.phase))notice(task.reason,task.phase==='failed'?'error':'');
+  if(task?.reason&&['failed','interrupted','awaiting_user'].includes(task.phase)&&!$('search').hasAttribute('data-continue'))notice(task.reason,task.phase==='failed'?'error':'');
   else if(task?.phase==='review_ready'&&lastPhase!==task.phase)notice('下载完成。在左侧点「匹配到当前视频」即可核对字幕。','success');
   else if(task?.phase==='candidates_ready'&&lastPhase!==task.phase)notice('已找到候选字幕，请核对语言和版本。','success');
   else if(!task)notice('选择字幕后会回到对应的视频，确认整理前不会写入文件。');
@@ -296,7 +317,13 @@ providerToggle.onclick=()=>{
   return run(providerToggle,'online.provider',{provider,enabled},'',enabled?'已恢复该来源。':'此来源已暂停，恢复后可继续查找。');
 };
 const stopChange=api.onChange(()=>refresh().catch(()=>{})),stopNotice=api.onNotice(message=>notice(message)),stopAppearance=api.onAppearance(applyAppearance);
-window.addEventListener('pagehide',()=>{stopChange();stopNotice();stopAppearance();},{once:true});
+const stopVerification=api.onVerification(event=>{
+  if(event.taskId!==selected)return;
+  if(event.state!=='waiting'&&verification?.epoch!==event.epoch)return;
+  verification=event.state==='clear'?null:event;
+  sync();
+});
+window.addEventListener('pagehide',()=>{stopChange();stopNotice();stopAppearance();stopVerification();},{once:true});
 try{
   applyAppearance(await api.appearance());await refresh();
   reveal(document.querySelector('.web-art'));
@@ -319,6 +346,8 @@ async function downloads(page=downloadOffset){
   const ticket=++downloadTicket;
   const result=await call('online.downloads',{offset:page,limit:5});
   if(ticket!==downloadTicket)return;
+  if(rechecking)result.rows=result.rows.map(row=>row.artifactId===rechecking&&row.status==='interrupted'?
+    {...row,status:'preparing',canRecheck:false,canResume:false}:row);
   if(!result.rows.length&&page)return downloads(Math.max(0,page-5));
   const signature=JSON.stringify([page,selected,result.total,result.rows,result.rows.map(row=>expandedQuality.has(row.artifactId))]);
   if(signature===downloadSignature)return;
@@ -328,8 +357,13 @@ async function downloads(page=downloadOffset){
   for(const row of result.rows){
     const artifactId=row.artifactId,params={artifactId,acknowledged:true};
     const card=el('article','candidate');
-    const description=[row.videoName,row.imported?'已加入工作台':state[row.status],row.status==='interrupted'?row.message:''].filter(Boolean).join(' · ');
+    const description=[row.videoName,row.imported?'已加入工作台':row.canRecheck?'已下载，检查未完成':state[row.status],row.status==='interrupted'?row.message:''].filter(Boolean).join(' · ');
     card.append(el('p','',row.name),el('small','',description));
+    if(row.canRecheck){
+      card.append(el('small','','原文件已下载，重新检查无需联网。'));
+      card.append(downloadCommand('重新检查缓存','refresh',control=>
+        run(control,'online.retryDownload',{...params,cacheOnly:true},'正在本地检查和解压字幕…'),'primary'));
+    }
     if(row.status==='ready'&&row.fileCount){
       const task=currentTask();
       if(row.target&&(!task||row.target.rowId===task.rowId)){
@@ -391,7 +425,10 @@ async function qualityFiles(host,row,offset){
     const page=await call('online.qualityFiles',{artifactId:row.artifactId,offset,limit:5});
     host.replaceChildren();
     for(const file of page.entries){const title=document.createElement('p');title.textContent=file.name;
-      const summary=document.createElement('small');summary.textContent=file.quality?.status==='clean'?'已完成轻量检查；仍需核对影视版本与时间轴':'存在问题或尚未完整检查，请展开核对';
+    const summary=document.createElement('small');
+    summary.textContent=file.quality?.status==='unsupported'&&file.quality.format==='sup'?
+      'SUP 是图形字幕，可以匹配。请在播放器中核对画面和时间轴。':
+      file.quality?.status==='clean'?'已完成轻量检查；仍需核对影视版本与时间轴':'存在问题或尚未完整检查，请展开核对';
       const panel=document.createElement('div');host.append(title,summary,panel);
       qualityPanel.mount(panel,{scope:'online',artifactId:row.artifactId,fileIndex:file.fileIndex});
     }

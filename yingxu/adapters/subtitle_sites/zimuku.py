@@ -89,8 +89,12 @@ def search_terms(filename):
 def verification_script():
     """Recognize a website challenge, without reading or answering its CAPTCHA."""
     return r"""(() => {
-      const text = (document.title + ' ' + (document.body?.innerText || '').slice(0,1800));
-      return /网站访问认证|请输入验证码.{0,24}继续访问|人机验证|verify.{0,20}(human|yourself)|checking your browser/i.test(text);
+      const body = (document.body?.innerText || '').slice(0,1800);
+      const text = document.title + ' ' + body;
+      const controls = document.querySelectorAll('input[name*="captcha" i],input[placeholder*="验证码"],img[src*="captcha" i],iframe[src*="challenges.cloudflare"],iframe[src*="recaptcha"]');
+      if ([...controls].some(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')) return true;
+      if (/网站访问认证|输入(?:图片|图形)?验证码|人机验证|安全验证|verify.{0,20}(human|yourself)|checking your browser/i.test(text)) return true;
+      return document.readyState==='complete' && body.trim() ? false : null;
     })()"""
 
 

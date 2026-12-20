@@ -1,5 +1,8 @@
 """GUI-independent local asset allowlist, used by desktop packaging and local resource tests."""
 ASSETS = {
+    '/js/ui-language.js':'text/javascript',
+    '/js/i18n-en.js':'text/javascript',
+    '/css/ui-language.css':'text/css',
     '/js/components/subtitle-sync.js':'text/javascript',
     '/js/components/media-identity.js':'text/javascript',
     '/js/components/subtitle-needs.js':'text/javascript',

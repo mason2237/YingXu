@@ -54,7 +54,7 @@ export class SubtitleNeedsPanel {
   controls() {
     for(const node of document.querySelectorAll('#needs-dialog input,#needs-dialog button:not([data-close])'))node.disabled=this.running;
     const chosen=[...document.querySelectorAll('[name=needs-language]:checked')];
-    const names=chosen.map(input=>input.parentElement.textContent);
+    const names=chosen.map(input=>LANGUAGES.find(([value])=>value===input.value)[1]);
     const hasReport=Boolean(this.report),many=hasReport&&this.report.total>20;
     $('needs-prefs').querySelector('legend').textContent='完整字幕语言 · 已选 '+chosen.length+' / 4';
     $('needs-summary').textContent=hasReport?'调整需求 · '+names.join('、'):'语言与字幕类型';

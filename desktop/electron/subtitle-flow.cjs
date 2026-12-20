@@ -463,8 +463,8 @@ class SubtitleFlow{
       return this.start(b,{action:p.action,row:p.row,choice:p.choice});
     }
     if(p.action==='manual'){
-      const result=await this.owner.dialog.showOpenDialog(this.owner.parent(),{title:'为 '+row.name+' 选择字幕',
-        properties:['openFile'],filters:[{name:'文本字幕',extensions:['srt','ass','ssa','vtt']}]});
+      const result=await this.owner.dialog.showOpenDialog(this.owner.parent(),{title:this.owner.ui('为 '+row.name+' 选择字幕','Choose subtitles for '+row.name),
+        properties:['openFile'],filters:[{name:this.owner.ui('文本字幕','Text subtitles'),extensions:['srt','ass','ssa','vtt']}]});
       if(result.canceled)return false;
       guard(f.revision===p.revision&&this.owner.state.batches.includes(b)&&!this.running.has(b.id));
       const file=result.filePaths[0];guard(path.isAbsolute(file)&&textFile(file)&&!file.startsWith('\\\\'));

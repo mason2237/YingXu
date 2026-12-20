@@ -11,13 +11,17 @@ from uuid import uuid4
 from ..domain.errors import ProtocolError
 from .http_transfer import transfer, digest
 from .legacy_operations import file_mark
-from .subtitle_downloads import safe_filename, inspect_download, MAX_DOWNLOAD_BYTES, same_origin_blob
-from .subtitle_imports import prepare_download, private_path
+from .subtitle_downloads import safe_filename, inspect_download, download_limit, MAX_DOWNLOAD_BYTES, same_origin_blob
+from .subtitle_imports import MAX_EXPANDED_BYTES, prepare_download, private_path
 from .subtitle_sites.websites import website_for
 from .subtitle_sites.zimuku import public_https, source_url
 from .subtitle_reader import LocalSubtitleReader
 from ..domain.subtitle_quality import analyze
 from ..domain.matching import check_cancelled
+from ..domain.subtitle_document import MIB
+
+MAX_CACHE_BYTES = 2048 * MIB
+MIN_FREE_BYTES = 128 * MIB
 
 
 class LocalSubtitleArtifacts:
@@ -88,8 +92,9 @@ class LocalSubtitleArtifacts:
         if not blob and not public_https(url):
             raise ValueError('不允许的下载来源。')
         browser_transfer = blob or offer.get('browserTransfer') is True
-        if type(offer['total']) is not int or not 0 <= offer['total'] <= MAX_DOWNLOAD_BYTES:
-            raise ValueError('下载大小超过 64 MiB。')
+        limit = download_limit(offer['name'])
+        if type(offer['total']) is not int or not 0 <= offer['total'] <= limit:
+            raise ValueError(f'下载大小超过该格式的 {limit // MIB} MiB 限制。')
         if offer.get('mime', '').split(';')[0] in {'text/html','application/xhtml+xml','application/x-msdownload','application/x-executable'}:
             raise ValueError('网页或程序不能作为字幕下载。')
         return self._allocate(offer,association,url,blob,browser_transfer)
@@ -102,7 +107,7 @@ class LocalSubtitleArtifacts:
         parts=list(directory.iterdir())
         if not 1<=len(parts)<=100:
             raise ValueError('每批可导入 1 至 100 个文件。')
-        budget={'bytes':32*1024*1024,'files':200}
+        budget={'bytes':MAX_EXPANDED_BYTES,'files':200}
         total=0
         records=[]
         try:
@@ -115,8 +120,8 @@ class LocalSubtitleArtifacts:
                 private_path(path,directory)
                 size=path.stat().st_size
                 total+=size
-                if not path.is_file() or not 0<size<=MAX_DOWNLOAD_BYTES or total>128*1024*1024:
-                    raise ValueError('字幕文件或批次过大。')
+                if not path.is_file() or not 0<size<=download_limit(path) or total>MAX_DOWNLOAD_BYTES:
+                    raise ValueError(f'字幕文件过大或本批下载超过 {MAX_DOWNLOAD_BYTES // MIB} MiB。')
                 inspect_download(path)
                 name=safe_filename(path.name)
                 association={'provider':'transfer','video':'下载中心','taskId':token}
@@ -132,19 +137,26 @@ class LocalSubtitleArtifacts:
                 self.discard(record['id'],[])
             raise
 
+    def _check_space(self, required):
+        used = 0
+        for path in self.root.rglob('*'):
+            private_path(path, self.root)
+            if path.is_file():
+                used += path.stat().st_size
+        if used + required > MAX_CACHE_BYTES:
+            raise ValueError(f'剩余字幕缓存空间不足（总上限 {MAX_CACHE_BYTES // MIB} MiB），请先清理无需保留的缓存。')
+        if shutil.disk_usage(self.root).free < required + MIN_FREE_BYTES:
+            raise ValueError(f'磁盘空间不足，处理字幕后至少需保留 {MIN_FREE_BYTES // MIB} MiB 可用空间。')
+
     def _allocate(self,offer,association,url,blob,browser_transfer):
         with self.lock:
             records = self.list()
             if sum(row['status']!='compacted' for row in records) >= 128 or len(records)>=10000:
                 raise ValueError('暂存文件已达 128 份，请先清理无需保留的缓存。')
-            used = 0
-            for path in self.root.rglob('*'):
-                private_path(path, self.root)
-                if path.is_file():
-                    used += path.stat().st_size
-            # Reserve the full transfer plus bounded extraction budget.
-            if used+MAX_DOWNLOAD_BYTES+32*1024*1024 > 512*1024*1024:
-                raise ValueError('字幕缓存接近 512 MiB，请先清理无需保留的缓存。')
+            # The local transfer staging area is already counted under this root.
+            # For web downloads allow both the incoming and the prepared copy.
+            limit = download_limit(offer['name'])
+            self._check_space(limit if association.get('provider') == 'transfer' else 2 * limit)
             identifier = uuid4().hex
             (self.root / identifier).mkdir()
             record = {'v': 1, 'id': identifier, 'filename': safe_filename(offer['name']),
@@ -169,6 +181,7 @@ class LocalSubtitleArtifacts:
         record = self.get(identifier)
         if record.get('browserTransfer', record['blob']):
             raise ValueError('请返回网站重新下载这份字幕。')
+        self._check_space(download_limit(record['filename']))
         self.update(identifier, status='downloading', message='正在下载')
         return transfer(record, self.path(identifier),
                         lambda http: self.update(identifier, http=http), stop, report, headers)
@@ -178,13 +191,15 @@ class LocalSubtitleArtifacts:
         if record.get('browserTransfer', record['blob']):
             temporary = self.root / '.incoming' / (record['offerId']+'.part')
             private_path(temporary, self.root)
-            if not 0 < temporary.stat().st_size <= MAX_DOWNLOAD_BYTES:
+            limit = download_limit(record['filename'])
+            if not 0 < temporary.stat().st_size <= limit:
                 raise ValueError('网站下载为空或过大。')
+            self._check_space(temporary.stat().st_size)
             with temporary.open('rb') as source, self.path(identifier).open('xb') as target:
                 size = 0
                 while block := source.read(65536):
                     size += len(block)
-                    if size > MAX_DOWNLOAD_BYTES:
+                    if size > limit:
                         raise ValueError('网站下载超过限制。')
                     target.write(block)
                 target.flush(); os.fsync(target.fileno())
@@ -201,8 +216,29 @@ class LocalSubtitleArtifacts:
         return value
 
     def prepare(self, identifier, stop, *, budget=None):
-        path = self.path(identifier)
         before = self.verify(identifier)
+        return self._prepare_verified(identifier, before, stop, budget)
+
+    def recheck(self, identifier, stop):
+        """Only retry extraction of a complete, previously verified local payload."""
+        record = self.get(identifier)
+        if (record['status'] != 'interrupted' or record['imported'] or not record.get('digest')
+                or record['association'].get('provider') == 'transfer'):
+            raise ValueError('没有可重新检查的完整下载。')
+        check_cancelled(stop)
+        path = self.path(identifier)
+        if (not path.is_file() or not 0 < path.stat().st_size <= download_limit(path)
+                or digest(path) != record['digest']):
+            raise ValueError('下载缓存已变化或缺失，请从网站重新下载。')
+        inspect_download(path)
+        if self.get(identifier) != record:
+            raise ValueError('下载状态已变化，请刷新后重试。')
+        self.update(identifier, status='preparing', message='正在重新检查已下载的文件。')
+        return self._prepare_verified(identifier, record['digest'], stop)
+
+    def _prepare_verified(self, identifier, before, stop, budget=None):
+        path = self.path(identifier)
+        self._check_space(min(download_limit(path), budget['bytes'] if budget else MAX_EXPANDED_BYTES))
         files, warnings = prepare_download(path, self.root, file_mark(path), should_stop=stop,budget=budget)
         outputs = []
         for item in files:

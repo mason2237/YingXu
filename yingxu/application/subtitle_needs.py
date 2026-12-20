@@ -11,7 +11,7 @@ from ..domain.review import path_key
 from ..domain.subtitle_policy import (DEFAULT_POLICY, VERSION, Evidence, SubtitlePolicy,
     coverage, embedded_evidence, upgrade_decision)
 from ..domain.subtitle_quality import analyze
-from ..domain.subtitle_document import MAX_BYTES as MAX_FILE_BYTES
+from ..domain.subtitle_document import MAX_BYTES as MAX_FILE_BYTES, MAX_SUP_BYTES, MAX_SUBTITLE_BATCH_BYTES
 from ..domain.subtitle_variants import variant_of
 from .reviewing import ReviewData
 
@@ -63,25 +63,28 @@ class SubtitleNeeds:
 
     def inspect(self, data, worker):
         if self.workspace.quality is None:raise ProtocolError('UNAVAILABLE','字幕检查组件未配置。')
-        qualities={};budget=0;limited=False
+        # Bitmap hashes have a separate I/O allowance so they cannot crowd out text checks.
+        qualities={};budget={'text':0,'sup':0};limited=False
         def read(path):
-            nonlocal budget,limited
+            nonlocal limited
             if path in qualities:return qualities[path]
             check_cancelled(worker.stop.is_set)
             item=Evidence(data.register(path),variant_of(path))
-            if len(qualities)>=MAX_FILES or budget+MAX_FILE_BYTES>MAX_BYTES:
+            kind='sup' if Path(path).suffix.casefold()=='.sup' else 'text'
+            limit,cap=(MAX_SUP_BYTES,MAX_SUBTITLE_BATCH_BYTES) if kind=='sup' else (MAX_FILE_BYTES,MAX_BYTES)
+            if len(qualities)>=MAX_FILES or budget[kind]+limit>cap:
                 limited=True;return item
-            reserved=budget+MAX_FILE_BYTES
+            reserved=budget[kind]+limit
             try:
                 read_result=self.workspace.quality.reader.read(path,should_stop=worker.stop.is_set)
-                budget+=read_result.bytes_read
+                budget[kind]+=read_result.bytes_read
                 report=analyze(read_result,should_stop=worker.stop.is_set)
                 summary=report.summary()
                 item=replace(item,quality=summary['status'],digest=summary['digest'],errors=summary['errors'],
                              warnings=summary['warnings'],complete=summary['complete'])
             except (OSError,ValueError,ProtocolError):
                 # Reserve a whole bounded read on failure; partial I/O may have occurred.
-                budget=reserved;item=replace(item,quality='unavailable')
+                budget[kind]=reserved;item=replace(item,quality='unavailable')
             qualities[path]=item
             return item
         buckets=defaultdict(list);inventory=defaultdict(dict)
@@ -133,7 +136,7 @@ class SubtitleNeeds:
                 'requirements':requirements,'missingCount':counts['missing'],'reviewCount':counts['review'],
                 'state':'missing' if counts['missing'] else 'review' if counts['review'] else 'satisfied','offers':row_offers})
         return {'id':uuid4().hex,'rows':rows,'byIndex':{r['index']:r for r in rows},'offers':offers,'limited':limited,'filesChecked':len(qualities),
-                'bytesReadBudget':budget,'data':data,'session':self.workspace.session_id,'policy':self.policy.key}
+                'bytesReadBudget':sum(budget.values()),'data':data,'session':self.workspace.session_id,'policy':self.policy.key}
 
     def summary(self):
         saved=self.snapshot

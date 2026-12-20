@@ -18,4 +18,4 @@
 
 ## 桌面交互验证
 
-在仓库根目录运行 `node tests/frontend/visibility.cjs`、`node tests/frontend/online.cjs`、`node tests/frontend/review_details.cjs` 和 `node tests/frontend/subtitle_quality.cjs`。运行 `node scripts/check_noqt_desktop.cjs <YingXu.exe 的完整路径>` 可用临时的 300 个视频检查窗口，并运行列表、按键和动效断言。活动桌面上的恢复测试需要窗口实际可见。在后台测试桌面，本次单独对测试进程关闭 Chromium 原生遮挡检测，保留 Windows 最小化、恢复和页面可见性断言。
+在仓库根目录运行 `node tests/frontend/ui_language.cjs`、`node tests/frontend/online_verification.cjs`、`node tests/frontend/visibility.cjs`、`node tests/frontend/online.cjs`、`node tests/frontend/review_details.cjs` 和 `node tests/frontend/subtitle_quality.cjs`。运行 `node scripts/check_noqt_desktop.cjs <YingXu.exe 的完整路径>` 可用临时的 300 个视频检查窗口，并运行列表、按键和动效断言。活动桌面上的恢复测试需要窗口实际可见。在后台测试桌面，本次单独对测试进程关闭 Chromium 原生遮挡检测，保留 Windows 最小化、恢复和页面可见性断言。

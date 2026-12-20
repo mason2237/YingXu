@@ -18,7 +18,7 @@ const profile=path.resolve(argument('profile')||defaultProfile);
 const diagnostics=process.argv.includes('--diagnostics');
 const fixture=diagnostics?argument('test-folder'):null;
 const effectProfile=argument('effects')==='moderate'?'moderate':'full';
-const defaults={theme:'system',glassEnabled:true,strength:'enhanced',particlesEnabled:true,
+const defaults={theme:'system',uiLanguage:'zh-CN',glassEnabled:true,strength:'enhanced',particlesEnabled:true,
   reducedMotion:false,mistEnabled:true,lighting:'enhanced',nativeHdr:true};
 fs.mkdirSync(profile,{recursive:true});
 app.setPath('userData',profile);
@@ -44,7 +44,7 @@ function validatePatch(patch) {
   if(!patch||Array.isArray(patch)||typeof patch!=='object'||!Object.keys(patch).length||JSON.stringify(patch).length>2048)throw Error('INVALID_APPEARANCE');
   for(const [key,value] of Object.entries(patch)) {
     if(!Object.hasOwn(defaults,key))throw Error('INVALID_APPEARANCE');
-    const valid=key==='theme'?['system','light','dark'].includes(value):key==='strength'?['standard','enhanced'].includes(value):key==='lighting'?['off','soft','enhanced'].includes(value):typeof value==='boolean';
+    const valid=key==='uiLanguage'?['zh-CN','en'].includes(value):key==='theme'?['system','light','dark'].includes(value):key==='strength'?['standard','enhanced'].includes(value):key==='lighting'?['off','soft','enhanced'].includes(value):typeof value==='boolean';
     if(!valid)throw Error('INVALID_APPEARANCE');
   }
   return patch;
@@ -90,7 +90,8 @@ expose('yingxu:drop',async folder=>{
   await backendReady;write({type:'folder.drop',path:folder});return {accepted:true};
 });
 const {TransferCenter,clean}=require('./transfer-center.cjs');
-const transfers=new TransferCenter({exe:path.join(ROOT,app.isPackaged?'tools':'work/tools','pan-engine.exe'),
+const ui=(zh,en)=>preferences.uiLanguage==='en'?en:zh;
+const transfers=new TransferCenter({ui,exe:path.join(ROOT,app.isPackaged?'tools':'work/tools','pan-engine.exe'),
   profile,defaultDir:path.join(app.getPath('downloads'),'映序自动字幕预览'),dialog,shell,safeStorage,parent:()=>win,
   send:type=>send('yingxu:transfer-event',type),request:requestBackend,write});
 async function transferReply(run){
@@ -106,13 +107,14 @@ expose('yingxu:review:focus',()=>{
   if(win.isMinimized())win.restore();
   win.show();win.focus();
 });
-expose('yingxu:appearance:update',patch=>{
+function updateAppearance(patch){
   try {
     const next={...preferences,...validatePatch(patch)};
     fs.writeFileSync(path.join(profile,'appearance.json'),JSON.stringify(next));preferences=next;appearanceChanged();
     return {ok:true,state:appearanceState()};
   } catch{return {ok:false,state:appearanceState()};}
-});
+}
+expose('yingxu:appearance:update',updateAppearance);
 expose('yingxu:hdr:report',report=>{
   if(!report||typeof report!=='object'||Object.keys(report).some(key=>!['configured','format','toneMapping','reason','adapter'].includes(key)))throw Error('INVALID_HDR_REPORT');
   displayOutput={...displayOutput,hdrConfigured:report.configured===true&&report.format==='rgba16float'&&report.toneMapping==='extended',
@@ -123,14 +125,14 @@ async function native(frame) {
   const reply={type:'native.result',requestId:frame.requestId,sessionId:frame.sessionId,action:frame.action};
   try {
     if(frame.action==='sync.tool') {
-      const result=await dialog.showOpenDialog(win,{title:'选择你信任的本机 FFmpeg（将核对并运行所选工具）',filters:[{name:'FFmpeg',extensions:['exe']}],properties:['openFile']});
+      const result=await dialog.showOpenDialog(win,{title:ui('选择你信任的本机 FFmpeg（将核对并运行所选工具）','Choose a trusted local FFmpeg executable to verify and run'),filters:[{name:'FFmpeg',extensions:['exe']}],properties:['openFile']});
       reply.cancelled=result.canceled;if(!result.canceled)reply.path=result.filePaths[0];
     } else if(frame.action==='folder.choose') {
-      const result=fixture?{canceled:false,filePaths:[path.resolve(fixture)]}:await dialog.showOpenDialog(win,{title:'选择视频和字幕目录',properties:['openDirectory']});
+      const result=fixture?{canceled:false,filePaths:[path.resolve(fixture)]}:await dialog.showOpenDialog(win,{title:ui('选择视频和字幕目录','Choose a video and subtitle folder'),properties:['openDirectory']});
       reply.cancelled=result.canceled;if(!result.canceled)reply.path=result.filePaths[0];
     } else if(frame.action==='result.export') {
-      const result=await dialog.showSaveDialog(win,{title:'导出整理记录',defaultPath:'映序整理记录.json',
-        filters:[{name:'JSON 记录',extensions:['json']}],properties:['showOverwriteConfirmation']});
+      const result=await dialog.showSaveDialog(win,{title:ui('导出整理记录','Export history'),defaultPath:ui('映序整理记录.json','YingXu-history.json'),
+        filters:[{name:ui('JSON 记录','JSON history'),extensions:['json']}],properties:['showOverwriteConfirmation']});
       reply.cancelled=result.canceled;if(!result.canceled)reply.path=result.filePath;
     } else if(frame.action==='file.copyName')clipboard.writeText(path.basename(frame.path));
     else if(frame.action==='file.reveal'||['operation.cache','online.cache','sync.cache'].includes(frame.action)) {
@@ -142,7 +144,8 @@ async function native(frame) {
 }
 
 app.whenReady().then(async()=>{
-  const frontend=fs.realpathSync(FRONTEND);
+  // Use the same canonical path casing for the directory and its files on Windows.
+  const frontend=await fs.promises.realpath(FRONTEND);
   const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.ttf':'font/ttf','.wav':'audio/wav'};
   protocol.handle('yingxu',async request=>{
     try {
@@ -162,7 +165,7 @@ app.whenReady().then(async()=>{
   if(diagnostics)process.stdout.write(JSON.stringify({type:'backend',pid:backend.pid})+'\n');
   backend.stderr.on('data',block=>process.stderr.write(block));
   backend.stdin.on('error',()=>{});
-  {const {OnlineWindow}=require('./online.cjs');online=new OnlineWindow({request:requestBackend,write,appearance:appearanceState,icon:ICON,incoming:path.join(profile,'python/subtitles/.incoming'),diagnostics});}
+  {const {OnlineWindow}=require('./online.cjs');online=new OnlineWindow({request:requestBackend,write,appearance:appearanceState,setLanguage:uiLanguage=>updateAppearance({uiLanguage}),icon:ICON,incoming:path.join(profile,'python/subtitles/.incoming'),diagnostics});}
   createInterface({input:backend.stdout,crlfDelay:Infinity}).on('line',line=>{
     try {
       if(Buffer.byteLength(line,'utf8')>8192){if(diagnostics)process.stderr.write(JSON.stringify({diagnostic:'oversize-frame',bytes:Buffer.byteLength(line,'utf8'),joinedFrames:(line.match(/\"v\":2/g)||[]).length})+'\n');throw Error('MESSAGE_TOO_LARGE');}

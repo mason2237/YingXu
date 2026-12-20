@@ -37,11 +37,13 @@ html[data-interactions] .query-wrap>input[aria-invalid=true]{box-shadow:none!imp
 button{display:inline-flex;justify-content:center;align-items:center;gap:7px;white-space:nowrap;cursor:pointer;font-weight:540}
 button>span{display:inline-flex;flex:none}
 button svg{width:17px;height:17px}
-button:hover:enabled{color:var(--blue);background:var(--quiet);border-color:var(--focus-line)}
+button:where(:not(.primary)):hover:enabled{color:var(--blue);background:var(--quiet);border-color:var(--focus-line)}
 button:disabled{opacity:.56;cursor:default;box-shadow:none}
 button.primary{color:#fff;background:linear-gradient(118deg,#3d7aff,#4454ef);border-color:#4871f2;box-shadow:0 4px 10px #284cda24}
 button.primary:hover:enabled{color:#fff;filter:brightness(1.055);box-shadow:0 6px 14px #284cda3d}
 button.primary:disabled{background:var(--surface-soft);border-color:var(--line);color:var(--muted);box-shadow:none;opacity:.88}
+#search[data-continue]:enabled{background:linear-gradient(115deg,#067857,#06664e);border-color:#067857;box-shadow:0 0 0 3px #10b98155}
+@keyframes search-reminder{50%{box-shadow:0 0 0 6px #10b98138,0 4px 12px #10b98140}}
 button.flat,button.square{background:none;border-color:transparent;box-shadow:none;min-height:32px;padding:4px 8px;border-radius:9px;color:var(--blue)}
 button.flat:hover:enabled{background:var(--quiet);border-color:transparent;color:var(--blue)}
 button.danger{color:var(--danger)}
@@ -102,6 +104,7 @@ h2,.pages label{font-size:15px;font-weight:640;color:var(--ink);letter-spacing:0
 .web-lens{right:7px;bottom:3px;width:76px;height:76px;display:grid;place-items:center;border-radius:24px;transform:rotate(6deg);background:linear-gradient(125deg,#577aff,#5040ec);color:white;border:1px solid #ffffff69;box-shadow:0 13px 26px #2842ba42,inset 0 2px 2px #ffffff6e}
 .web-lens svg{width:44px;height:44px;stroke-width:1.95}
 @media(prefers-reduced-motion:no-preference){
+  html:not([data-reduced=true]) #search[data-continue]:enabled{animation:search-reminder 1s ease-in-out 2}
   html:not([data-reduced=true]) .web-art:hover .web-window{transform:rotate(-11deg) translate(-4px,-5px)}
   html:not([data-reduced=true]) .web-art:hover .web-sheet{transform:rotate(20deg) translate(5px,-7px)}
   html:not([data-reduced=true]) .web-art:hover .web-lens{transform:rotate(1deg) translate(7px,2px) scale(1.08)}

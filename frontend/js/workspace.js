@@ -90,6 +90,7 @@ function updateSummary() {
   $('folder-path').textContent = folder.displayPath || (adapter.state?.prototype ? '点击选择文件夹，开始只读扫描' : '可拖入一个本地文件夹');
   $('folder-path').title = folder.displayPath || '';
   $('folder-name').textContent = folder.folderName || '选择包含视频与字幕的文件夹';
+  $('folder-name').setAttribute('translate',folder.folderName?'no':'yes');
   $('preview-count').textContent = subtitleCount;
   $('preview-button').disabled = store.busy || Boolean(store.error) || !subtitleCount;
   $('scan-button').disabled = store.busy || !folder.folderId; $('dataset-button').disabled = store.busy;

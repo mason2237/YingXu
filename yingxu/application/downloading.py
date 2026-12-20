@@ -6,7 +6,7 @@ from ..domain.errors import ProtocolError
 from ..domain.matching import episode_conflict
 from ..domain.review import path_key
 from ..domain.releases import parse_release
-from ..domain.models import SubtitlePhase
+from ..domain.models import SubtitlePhase, WorkflowError
 from ..ports.subtitle_artifacts import SubtitleArtifacts
 from .reviewing import ReviewData
 
@@ -182,7 +182,7 @@ class Downloads:
             self.start(identifier, task, browser_transfer=True)
         return True
 
-    def start(self, identifier, task, *, headers=None, browser_transfer=False, ready=False):
+    def start(self, identifier, task, *, headers=None, browser_transfer=False, ready=False, cache_only=False):
         workspace = self.workspace
         self.current = (identifier, task.task_id, task.active_effect_id)
         ticket = self.current
@@ -190,6 +190,8 @@ class Downloads:
             try:
                 if ready:
                     return self.artifacts.prepared(identifier),None
+                if cache_only:
+                    return self.artifacts.recheck(identifier, worker.stop.is_set), None
                 if not browser_transfer:
                     self.artifacts.transfer(identifier, worker.stop.is_set, worker.report, headers)
                 return self.artifacts.prepare(identifier, worker.stop.is_set), None
@@ -205,11 +207,29 @@ class Downloads:
                 else:
                     for action in ('downloaded', 'verified', 'prepared'):
                         latest = self.discovery.command(latest, action, {'artifact_id': identifier}, internal=True)
+                    if cache_only and task.task_id in self.paused:
+                        self.paused.remove(task.task_id)
+                        self.discovery.persist()
                     self.send({'type':'transfer.subtitleReady', 'taskId':task.task_id, 'artifactId':identifier})
             workspace.emit('online.changed')
             # The next browser navigation is safe while the completed worker unwinds.
             return {'artifactId': identifier, 'ready': not result[1], 'message': result[1] or '已准备好，等待导入审阅。'}
-        return workspace.launch('download', work, complete, '正在下载并检查字幕内容…', publish_cancelled=True)
+        note = '正在本地重新检查字幕缓存…' if cache_only else '正在下载并检查字幕内容…'
+        return workspace.launch('download', work, complete, note, publish_cancelled=True)
+
+    def can_recheck(self, record):
+        if (record['status'] != 'interrupted' or record['imported'] or not record.get('digest')
+                or record['association'].get('provider') == 'transfer'):
+            return False
+        association = record['association']
+        if not association.get('taskId'):
+            return False
+        try:
+            task = self.discovery.workflow.get_task(association['taskId'])
+        except WorkflowError:
+            return False
+        return (task.phase == SubtitlePhase.INTERRUPTED and bool(association.get('candidateId'))
+                and task.data.get('selected_candidate_id') == association['candidateId'])
 
     def dispatch(self, action, params):
         if action=='online.qualityFiles':
@@ -280,6 +300,7 @@ class Downloads:
             values = [{'artifactId': row['id'], 'name': row['filename'], 'videoName': Path(row['association']['video']).name,
                        'target': targets.get(row['association']['video']) if row['association'].get('provider')!='transfer' else None,
                        'status': row['status'], 'message': row['message'], 'imported': row['imported'],
+                       'canRecheck': self.can_recheck(row),
                        'canResume': row['association'].get('provider')!='transfer' and not row.get('browserTransfer', row['blob']) and row['status'] == 'interrupted',
                        'fileCount': len(row['prepared'])} for row in rows]
             offset, limit = params.get('offset', 0), params.get('limit', 10)
@@ -288,11 +309,17 @@ class Downloads:
         if params.get('acknowledged') is not True:
             raise ProtocolError('CONFIRMATION_REQUIRED', '此操作需要明确确认。')
         if action == 'online.retryDownload':
-            if self.current or self.receiving or self.armed:
+            if self.busy or self.discovery.active:
                 raise ProtocolError('BUSY', '已有下载任务。')
             record = self.artifacts.get(params['artifactId'])
             if record['status'] != 'interrupted' or record['imported']:
                 raise ProtocolError('INVALID_TRANSITION', '这份下载不需要重试。')
+            if params.get('cacheOnly'):
+                if not self.can_recheck(record):
+                    raise ProtocolError('INVALID_TRANSITION', '没有可重新检查的完整下载，请核对所选字幕。')
+                task = self.discovery.workflow.get_task(record['association']['taskId'])
+                task = self.discovery.command(task, 'resume_download', {'acknowledged': True})
+                return self.start(record['id'], task, cache_only=True)
             if record.get('browserTransfer', record['blob']):
                 return self.reject_blob()
             task = self.discovery.workflow.get_task(record['association']['taskId'])

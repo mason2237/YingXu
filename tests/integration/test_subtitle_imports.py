@@ -4,6 +4,7 @@ import stat
 import os
 import base64
 import io
+import hashlib
 import subprocess
 from time import monotonic
 import tempfile
@@ -14,6 +15,7 @@ import zipfile
 from yingxu.core import ScanCancelled
 from yingxu.operations import file_mark, StalePlan
 from yingxu.subtitle_sources.imports import prepare_download
+from yingxu.adapters.subtitle_reader import LocalSubtitleReader
 
 SRT = b"1\n00:00:01,000 --> 00:00:02,000\nTest subtitle\n"
 
@@ -52,6 +54,37 @@ class ImportSafety(unittest.TestCase):
         self.assertEqual(len(files), 2)
         self.assertEqual(len(skipped), 2)
         self.assertTrue(all(item.path.read_bytes() == SRT for item in files))
+
+    def test_bitmap_larger_than_text_limit_is_streamed_and_hashed(self):
+        data = b'PG' + bytes(8 * 1024 * 1024)
+        direct = self.root / 'movie.SUP'
+        direct.write_bytes(data)
+        package = self.root / 'movie.zip'
+        with zipfile.ZipFile(package, 'w') as archive:
+            archive.writestr('nested/movie.SUP', data)
+        for source in (direct, package):
+            files, skipped = self.prepare(source)
+            self.assertFalse(skipped)
+            read = LocalSubtitleReader().read(files[0].path)
+            self.assertEqual(read.bytes_read, len(data))
+            self.assertEqual(read.digest, hashlib.sha256(data).hexdigest())
+            self.assertEqual(read.text, '')
+
+    def test_sup_header_and_independent_limits_still_apply(self):
+        fake = self.root / 'movie.sup'
+        fake.write_bytes(SRT)
+        with self.assertRaisesRegex(ValueError, 'SUP'):
+            self.prepare(fake)
+        for ext, limit in [('sup', 256), ('srt', 8)]:
+            path = self.root / ('too-large.' + ext)
+            with path.open('wb') as stream:
+                stream.write(b'PG' if ext == 'sup' else SRT)
+                stream.truncate(limit * 1024 * 1024 + 1)
+            with self.assertRaisesRegex(ValueError, str(limit) + ' MiB'):
+                self.prepare(path)
+        fake.write_bytes(b'PG' + bytes(2048))
+        with self.assertRaisesRegex(ValueError, '本批'):
+            self.prepare(fake, budget={'files': 1, 'bytes': 2048})
 
     def test_traversal_absolute_ads_and_reserved_names_reject_entire_package(self):
         for name in ("../escape.srt", "/escape.srt", "C:/escape.srt", "a/../../escape.srt",
@@ -147,6 +180,19 @@ class ImportSafety(unittest.TestCase):
         self.assertFalse(skipped)
         self.assertEqual(files[0].path.read_bytes(),SRT)
         self.assertEqual(path.read_bytes(),before)
+
+    def test_native_listing_accepts_two_full_sup_files_but_no_extra_byte(self):
+        from yingxu.adapters.subtitle_imports import native_archive_entries
+
+        limit = 256 * 1024 * 1024
+        raw = ''.join(f'-rw-r--r-- 0 0 0 {limit} Jan 01 1970 {name}\n'
+                      for name in ('first.sup', 'second.SUP')).encode()
+        def listing(data):
+            with patch('yingxu.adapters.subtitle_imports.native_archive_stream', return_value=io.BytesIO(data)):
+                return native_archive_entries(self.root / 'sample.7z', monotonic() + 5)
+        self.assertEqual([size for _, size, _ in listing(raw)], [limit, limit])
+        with self.assertRaisesRegex(ValueError, '512 MiB'):
+            listing(raw + b'-rw-r--r-- 0 0 0 1 Jan 01 1970 extra.srt\n')
 
     def test_native_listing_uses_system_codepage_under_python_utf8_mode(self):
         from yingxu.adapters.subtitle_imports import native_archive_entries

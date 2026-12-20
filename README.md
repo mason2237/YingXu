@@ -12,17 +12,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mason2237/YingXu/releases/download/v1.0.0/YingXu-1.0.0-windows-x64.zip"><strong>下载 Windows 版 / Download for Windows · 1.0.0</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.0.0">更新说明</a>
+  <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.0/YingXu-1.1.0-windows-x64.zip"><strong>下载 Windows 版 / Download for Windows · 1.1.0</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.1.0">更新说明</a>
   &nbsp; · &nbsp; <a href="docs/DOWNLOAD_CENTER.zh-CN.md">下载与配对指南</a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.0.0/YingXu-1.0.0-SHA256.txt">SHA-256</a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.0/YingXu-1.1.0-SHA256.txt">SHA-256</a>
 </p>
 
-<p align="center">Windows 11 x64 · 免安装 · 完整解压后双击 <code>YingXu.exe</code></p>
+<p align="center">Windows 11 x64 · 简体中文 / English · 免安装 · 完整解压后双击 <code>YingXu.exe</code></p>
 
 映序是 Windows 上的视频下载与字幕管理器。你可以在 **下载中心** 添加网盘分享、磁力链接或种子文件，也可以把已有的视频文件夹拖进 **字幕工作台**，一次看清哪些字幕已匹配、哪些还要找。
 
 YingXu is a Windows video downloader and subtitle manager. Open a cloud share, magnet link or torrent in **Downloads**, or drag a folder into the **Subtitle Workspace** to see which episodes still need subtitles. [Read the English guide →](README.en.md)
+
+**切换界面语言**　点主窗口或在线字幕窗口右上角的 **English** 或 **简体中文**。两个窗口同步切换，重启后保留选择。切换界面语言不会改变字幕语言偏好。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/v1-workspace-dark.webp">
@@ -93,9 +95,15 @@ YingXu is a Windows video downloader and subtitle manager. Open a cloud share, m
 
 </details>
 
+## 1.1.0 的字幕改进
+
+- 网站要求验证码时，先在右侧完成验证。映序检测到验证页面消失后，**查找字幕** 会重新亮起。再点一次就能继续。
+- 在线下载和手动导入支持单份 **256 MiB** 的 SUP 图形字幕。文字字幕单份上限为 8 MiB，每批源文件和解压后字幕各最多 512 MiB。SUP 可以匹配到视频，画面和时间轴请在播放器中核对。
+- 旧版已下载完整、解压时被大小限制拦下的字幕，可以在 **下载暂存** 点 **重新检查缓存**，无需再次下载。
+
 ## 使用前请留意
 
-- **升级**　先退出旧版，解压到新文件夹。1.0.0 沿用 0.13.0-rc.5 和 rc.6 的配置、暂存字幕与审阅草稿。请保留旧版和数据备份。
+- **升级**　先退出旧版，解压到新文件夹。1.1.0 沿用 1.0.0、0.13.0-rc.5 和 rc.6 的配置、暂存字幕与审阅草稿。请保留旧版和数据备份。
 - **隐私与网络**　本地整理在电脑上完成。在线查找会向所选网站发送搜索词。BT 节点可能看到你的公网 IP，补充公共 Tracker 和上传文件分块默认关闭。请仅下载有权使用的内容。
 - **适用范围**　匹配结果不能保证每句台词都与画面同步。当前 Windows 包未签名。截图使用虚构剧集和示例路径，下载流程使用本地测试源验证，未实测真实网盘扫码与公网下载。[查看验证记录](docs/RELEASE_VALIDATION.md)
 

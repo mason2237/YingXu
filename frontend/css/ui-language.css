@@ -1,0 +1,44 @@
+/* Compact label for the other interface language. */
+#ui-language{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--secondary);font:inherit;font-size:13px;font-weight:550;white-space:nowrap;cursor:pointer;flex:none}
+#ui-language svg{display:block;width:16px;height:16px}
+#ui-language:hover:enabled{color:var(--blue);background:var(--blue-tint)}
+#ui-language:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+html[lang=en] body{letter-spacing:normal}
+html[lang=en] .page-heading h1{font-size:22px;white-space:nowrap}
+html[lang=en] .page-heading{gap:10px}
+html[lang=en] .page-heading button{font-size:13px;padding-inline:10px;white-space:nowrap}
+html[lang=en] .overview{gap:10px;font-size:12px}
+html[lang=en] .folder-toolbar button{font-size:13px;white-space:nowrap}
+html[lang=en] .mode-switch button{white-space:nowrap}
+html[lang=en] .chrome-actions .theme-quick{width:105px}
+html[lang=en] .online-app .search{gap:8px}
+html[lang=en] .online-app .search>button,html[lang=en] .online-app .search>select,html[lang=en] #provider{font-size:13px;padding-inline:9px}
+html[lang=en] .online-app .candidate button{white-space:normal;line-height:1.3}
+html[lang=en] .online-app .section h2{font-size:15px}
+html[lang=en] .online-app #phase{font-size:13px}
+html[lang=en] .online-app .hint{font-size:13px;line-height:1.45}
+html[lang=en] .online-app #language{max-width:172px}
+html[lang=en] .detail-section-title{flex-wrap:wrap}
+html[lang=en] .dl-head button,html[lang=en] .dl-line button{white-space:nowrap}
+html[lang=en] .dl-line{gap:8px}
+html[lang=en] .dl-head h1{font-size:24px}
+html[lang=en] .dl-head #dl-path{min-width:0}
+html[lang=en] #transfer-center #dl-sub-language{min-width:172px;width:172px;max-width:none;flex:none}
+html[lang=en] #transfer-center #dl-state{min-width:155px}
+html[lang=en] #scan-options-dialog .theme-setting{flex-wrap:wrap;gap:10px}
+html[lang=en] #scan-options-dialog #embedded-language{max-width:100%;width:100%;min-width:0}
+@media(max-width:1150px){
+  html[lang=en] body[data-page] .app-chrome{gap:10px;padding-inline:16px}
+  html[lang=en] body[data-page] .mode-switch{margin-left:0}
+  html[lang=en] body[data-page] .mode-switch button[aria-pressed]{padding-inline:10px}
+  html[lang=en] body[data-page] .chrome-actions{gap:3px}
+  html[lang=en] body[data-page] .chrome-actions .text-button{padding-inline:7px}
+  html[lang=en] .page-heading h1{font-size:18px}
+  html[lang=en] .page-heading{gap:6px}
+  html[lang=en] .page-heading button{font-size:12px;padding-inline:7px}
+  html[lang=en] .overview{gap:6px;font-size:11px}
+  html[lang=en] .overview svg{display:none}
+  html[lang=en] .search #provider{max-width:142px}
+  html[lang=en] .online-app #language{max-width:152px}
+  html[lang=en] .online-app .query-wrap input{font-size:13px}
+}

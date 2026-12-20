@@ -179,6 +179,19 @@ class InboxTests(unittest.TestCase):
     def test_archive_traversal_rejected_and_cache_discard_is_scoped(self):
         identifier,_frame=self.offer(self.arm(),malicious=True)
         self.assertEqual(self.client.call('online.downloads')['rows'][0]['status'],'interrupted')
+        self.assertTrue(self.client.call('online.downloads')['rows'][0]['canRecheck'])
+        params={'artifactId':identifier,'cacheOnly':True,'acknowledged':True}
+        with self.assertRaisesRegex(RuntimeError,'CONFIRMATION_REQUIRED'):
+            self.client.call('online.retryDownload',{**params,'acknowledged':False})
+        start=len(self.client.events)
+        retry=self.client.job('online.retryDownload',params)
+        self.assertFalse(retry['ready'])
+        self.assertIn('不安全',retry['message'])
+        (self.profile/'subtitles'/identifier/'中英字幕.zip').write_bytes(b'changed')
+        retry=self.client.job('online.retryDownload',params)
+        self.assertFalse(retry['ready'])
+        self.assertIn('缓存已变化',retry['message'])
+        self.assertFalse(any(e.get('type')=='browser.arm' for e in self.client.events[start:]))
         self.assertFalse((self.profile/'escape.srt').exists())
         self.client.call('online.discardDownload',{'artifactId':identifier,'acknowledged':True})
         self.assertEqual(self.client.call('online.downloads')['total'],0)

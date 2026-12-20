@@ -15,14 +15,26 @@ import zipfile
 import zlib
 
 from ..domain.matching import check_cancelled
+from ..domain.subtitle_document import MIB, MAX_BYTES as MAX_FILE_BYTES, MAX_SUP_BYTES, MAX_SUBTITLE_BATCH_BYTES
 from .legacy_operations import file_mark, StalePlan
 from .subtitle_downloads import MAX_DOWNLOAD_BYTES, inspect_download, safe_filename
 
 MAX_ENTRIES = 200
-MAX_FILE_BYTES = 8 * 1024 * 1024
-MAX_EXPANDED_BYTES = 32 * 1024 * 1024
+MAX_EXPANDED_BYTES = MAX_SUBTITLE_BATCH_BYTES
 MAX_RATIO = 200
 SUBTITLES = frozenset({".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup"})
+
+
+def _member_limit(name):
+    # The package and batch caps still apply across *all* selected members.
+    return MAX_SUP_BYTES if PurePosixPath(name).suffix.casefold() == '.sup' else MAX_FILE_BYTES
+
+
+def _check_size(name, size):
+    limit = _member_limit(name)
+    if not 0 <= size <= limit:
+        kind = 'SUP 图形字幕' if limit == MAX_SUP_BYTES else '文件'
+        raise ValueError(f'单份{kind}超过 {limit // MIB} MiB，请选择较小的字幕版本。')
 
 
 @contextmanager
@@ -78,10 +90,10 @@ def native_archive_entries(path, deadline):
         if parts[0].startswith('d'): continue
         try: size = int(parts[4])
         except ValueError: raise ValueError('压缩目录中的文件大小无法识别。')
-        if not 0<=size<=MAX_FILE_BYTES: raise ValueError('压缩包内单份文件超过 8 MiB。')
+        _check_size(safe, size)
         entries.append((name,size,safe))
     if sum(size for _,size,_ in entries)>MAX_EXPANDED_BYTES:
-        raise ValueError('压缩包展开大小超过 32 MiB。')
+        raise ValueError(f'压缩包展开大小超过 {MAX_EXPANDED_BYTES // MIB} MiB。')
     return entries
 
 
@@ -150,7 +162,7 @@ def prepare_download(path, root, expected_mark, *, should_stop=None, budget=None
     if file_mark(path) != expected_mark:
         raise StalePlan("下载文件已变化，请重新下载后导入。")
     if not 0 < expected_mark.size <= MAX_DOWNLOAD_BYTES:
-        raise ValueError("下载为空或超出 64 MiB 限制。")
+        raise ValueError(f"下载为空或超出 {MAX_DOWNLOAD_BYTES // MIB} MiB 限制。")
     # Keep the private path short enough for Windows with long paths disabled.
     output = path.parent / ("prepared-" + uuid4().hex[:12])
     output.mkdir(exist_ok=False)
@@ -162,8 +174,9 @@ def prepare_download(path, root, expected_mark, *, should_stop=None, budget=None
 
     def copy_stream(reader, name, expected_size):
         nonlocal expanded, output_index
-        if not 0 < expected_size <= MAX_FILE_BYTES:
-            raise ValueError("字幕为空或单份超过 8 MiB。")
+        _check_size(name, expected_size)
+        if expected_size == 0:
+            raise ValueError("字幕文件为空。")
         if expected_size > budget["bytes"] or budget["files"] <= 0:
             raise ValueError("本批导入已达到文件数量或解压大小限制。")
         output_index += 1
@@ -178,9 +191,11 @@ def prepare_download(path, root, expected_mark, *, should_stop=None, budget=None
                 chunk = reader.read(65536)
                 if not chunk:
                     break
+                if not written and target.suffix == '.sup' and not chunk.startswith(b'PG'):
+                    raise ValueError('未识别到 SUP 图形字幕标记，请检查字幕格式。')
                 written += len(chunk)
                 expanded += len(chunk)
-                if written > min(MAX_FILE_BYTES, expected_size) or expanded > MAX_EXPANDED_BYTES:
+                if written > expected_size or expanded > MAX_EXPANDED_BYTES:
                     raise ValueError("字幕解压大小超出限制。")
                 budget["bytes"] -= len(chunk)
                 writer.write(chunk)
@@ -191,7 +206,8 @@ def prepare_download(path, root, expected_mark, *, should_stop=None, budget=None
 
     try:
         if path.suffix.lower() in {'.rar','.7z'}:
-            deadline = monotonic()+20
+            # Share one deadline across the directory listing and all selected members.
+            deadline = monotonic()+60
             for member,size,name in native_archive_entries(path,deadline):
                 check_cancelled(should_stop)
                 if name.suffix.lower() not in SUBTITLES:
@@ -220,14 +236,15 @@ def prepare_download(path, root, expected_mark, *, should_stop=None, budget=None
                         continue
                     if info.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
                         raise ValueError("ZIP 使用不支持的压缩算法。")
-                    if (info.file_size > MAX_FILE_BYTES or info.file_size / max(1, info.compress_size) > MAX_RATIO):
+                    _check_size(name, info.file_size)
+                    if info.file_size / max(1, info.compress_size) > MAX_RATIO:
                         raise ValueError("ZIP 单份文件过大或压缩比异常，未导入。")
                     if name.suffix.lower() not in SUBTITLES:
                         skipped.append(f"{name.name}：不是支持的独立字幕")
                         continue
                     entries.append((info, name.name))
                 if sum(info.file_size for info, _ in entries) > MAX_EXPANDED_BYTES:
-                    raise ValueError("ZIP 字幕总大小超过 32 MiB。")
+                    raise ValueError(f"ZIP 字幕总大小超过 {MAX_EXPANDED_BYTES // MIB} MiB。")
                 for info, name in entries:
                     with archive.open(info) as reader:
                         try:

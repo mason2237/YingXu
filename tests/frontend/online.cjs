@@ -8,16 +8,22 @@ const moduleObject={exports:{}};
 const source=fs.readFileSync(path.resolve(__dirname,'../../desktop/electron/online.cjs'),'utf8');
 const longTimers=new Map();
 function testTimer(callback,delay) {
-  if(delay!==90000)return setTimeout(callback,delay);
+  if(delay!==90000&&delay!==750)return setTimeout(callback,delay);
   const token=Symbol('download deadline');longTimers.set(token,callback);return token;
 }
 const wrapper=vm.runInNewContext('(function(require,module,exports){'+source+'\n})',{
   URL,setTimeout:testTimer,clearTimeout:token=>typeof token==='symbol'?longTimers.delete(token):clearTimeout(token),Buffer,process
 });
-wrapper(name=>name==='electron'?{ipcMain:{handle:(name,handler)=>handlers.set(name,handler)}}:require(name),moduleObject,moduleObject.exports);
+const desktopRequire=require('node:module').createRequire(path.resolve(__dirname,'../../desktop/electron/online.cjs'));
+wrapper(name=>name==='electron'?{ipcMain:{handle:(name,handler)=>handlers.set(name,handler)}}:desktopRequire(name),moduleObject,moduleObject.exports);
 const {OnlineWindow,safeHttps,zimukuDownloadRedirect}=moduleObject.exports;
 
 (async()=>{
+  const {downloadLimit,MIB,MAX_SESSION_BYTES}=desktopRequire('./subtitle-limits.cjs');
+  for(const [name,size] of [['Movie.SUP',256],['Movie.srt',8],['Movie.zip',512],['Movie.7Z',512],['Movie.rar',512]]){
+    assert.equal(downloadLimit(name),size*MIB);
+  }
+  assert.equal(MAX_SESSION_BYTES,1024*MIB);
   for(const value of ['http://subhd.me/','file:///C:/example','https://127.0.0.1/','https://[::1]/','https://localhost/','https://device.local/','https://a:b@example.invalid/','https://subhd.me:444/'])assert.equal(safeHttps(value),false,value);
   assert.equal(safeHttps('https://subhd.me/search/Atlas',['subhd.me']),true);
   assert.equal(safeHttps('https://untrusted.example/',['subhd.me']),false);
@@ -26,8 +32,16 @@ const {OnlineWindow,safeHttps,zimukuDownloadRedirect}=moduleObject.exports;
   assert.equal(zimukuDownloadRedirect(cdn,page,providerHosts,null),false);
   assert.equal(zimukuDownloadRedirect(cdn,'https://zimuku.org/',providerHosts,{}),false);
   assert.equal(zimukuDownloadRedirect('https://s.zimuku.org/',page,providerHosts,{}),false);
-  const manager=new OnlineWindow({request:async()=>({ok:true}),write:()=>{},appearance:()=>({})});
+  const languages=[];
+  const manager=new OnlineWindow({request:async()=>({ok:true}),write:()=>{},appearance:()=>({}),setLanguage:value=>languages.push(value)});
   const mainFrame={origin:'yingxu://app'},contents={mainFrame};manager.window={webContents:contents};
+  const changeLanguage=handlers.get('yingxu:online:language');
+  const trusted={sender:contents,senderFrame:mainFrame};
+  for(const lang of ['en','zh-CN'])changeLanguage(trusted,lang);
+  assert.throws(()=>changeLanguage(trusted,'fr'),/INVALID_UI_LANGUAGE/);
+  assert.throws(()=>changeLanguage({...trusted,sender:{}},'en'),/INVALID_UI_LANGUAGE/);
+  assert.throws(()=>changeLanguage({...trusted,senderFrame:{origin:'https://subhd.me'}},'en'),/INVALID_UI_LANGUAGE/);
+  assert.deepEqual(languages,['en','zh-CN']);
   const request=handlers.get('yingxu:online:request');
   assert.throws(()=>request({sender:contents,senderFrame:mainFrame},'folder.choose',{}),/UNTRUSTED/);
   assert.throws(()=>request({sender:{},senderFrame:mainFrame},'online.query',{}),/UNTRUSTED/);
@@ -41,6 +55,43 @@ const {OnlineWindow,safeHttps,zimukuDownloadRedirect}=moduleObject.exports;
     plan:{home:'https://subhd.me/',hosts:['subhd.me'],challengeScript:'challenge',candidateScript:'candidates',submitScript:'submit'}});
   assert.deepEqual(scripts,['challenge','candidates','submit']);
   assert.equal(manager.ticket.submitted,true);manager.stop();
+
+  // A manual challenge can clear by navigation or in place. No site interaction
+  // or second browser result is allowed until the user explicitly resumes.
+  const events=[],results=[],probes=[];
+  manager.window.isDestroyed=()=>false;
+  contents.send=(name,value)=>{if(name==='yingxu:online:verification')events.push(value);};
+  manager.write=value=>results.push(value);
+  let challenge=true,loading=false,location='https://subhd.me/';
+  Object.assign(manager.view.webContents,{getURL:()=>location,isLoadingMainFrame:()=>loading,
+    executeJavaScript:async script=>{probes.push(script);return challenge;}});
+  const search={resume:true,taskId:'task',effectId:'verification',generation:2,
+    plan:{home:location,hosts:['subhd.me'],challengeScript:'probe',candidateScript:'read',submitScript:'submit'}};
+  async function tick(){
+    const id=manager.verification.timer,fn=longTimers.get(id);
+    longTimers.delete(id);await fn();
+  }
+  await manager.search(search);
+  assert.equal(results[0].status,'manual');assert.equal(manager.ticket,null);
+  assert.equal(events.at(-1).state,'waiting');
+  await tick();challenge=false;await tick();loading=true;await tick();
+  loading=false;location+='results';await tick();challenge=null;await tick();
+  challenge=false;await tick();assert.equal(events.length,1);
+  await tick();assert.equal(events.at(-1).state,'ready');
+  assert.equal(events.at(-1).taskId,'task');assert.equal(results.length,1);
+  assert.ok(probes.every(script=>script==='probe'));assert.equal(navigations,0);assert.equal(longTimers.size,0);
+  challenge=true;await manager.search(search);challenge=false;await tick();await tick();
+  assert.equal(events.at(-1).state,'ready','An in-place verification should also trigger the reminder');
+  challenge=true;await manager.search(search);
+  challenge=false;await tick();
+  let settle;manager.view.webContents.executeJavaScript=()=>new Promise(resolve=>{settle=resolve;});
+  const cancelled=tick();manager.stop();settle(false);await cancelled;
+  assert.equal(events.at(-1).state,'clear');assert.equal(longTimers.size,0);
+  manager.view.webContents.executeJavaScript=async()=>true;
+  await manager.search(search);manager.verification.until=0;await tick();
+  assert.equal(events.at(-1).state,'clear');assert.equal(longTimers.size,0);
+  await manager.search(search);location='https://elsewhere.example/';await tick();
+  assert.equal(events.at(-1).state,'clear');assert.equal(longTimers.size,0);
 
   let release;
   manager.show=()=>new Promise(resolve=>{release=resolve;});
@@ -72,5 +123,5 @@ const {OnlineWindow,safeHttps,zimukuDownloadRedirect}=moduleObject.exports;
   assert.equal(manager.grant,null);
   assert.equal(failures.at(-1).type,'download.failed');
   assert.equal(failures.at(-1).effectId,'deadline');
-  console.log(JSON.stringify({passed:true,checks:['source-policy','zimuku-download-redirect','IPC-whitelist','resume-after-verification','cancel-during-window-startup','cancel-during-download-startup','bounded-ordinary-download-steps','late-download-guidance-ignored','download-deadline']}));
+  console.log(JSON.stringify({passed:true,checks:['source-policy','zimuku-download-redirect','IPC-whitelist','resume-after-verification','manual-verification-reminder','cancel-during-window-startup','cancel-during-download-startup','bounded-ordinary-download-steps','late-download-guidance-ignored','download-deadline']}));
 })().catch(error=>{console.error(error);process.exitCode=1;});

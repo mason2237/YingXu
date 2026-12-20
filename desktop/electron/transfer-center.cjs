@@ -9,6 +9,7 @@ const {createInterface}=require('node:readline');
 const {randomUUID}=require('node:crypto');
 const {BTTuning}=require('./bt-tuning.cjs');
 const {SubtitleFlow}=require('./subtitle-flow.cjs');
+const {MIB,MAX_BATCH_BYTES,downloadLimit}=require('./subtitle-limits.cjs');
 const providers=new Set(['baidu','quark','pan123','mega','torrent']);
 const video=new Set(['.mkv','.avi','.mp4','.ts','.mov','.m4v','.wmv','.webm','.flv']);
 const subtitle=new Set(['.srt','.vtt','.ass','.ssa','.sub','.sup']);
@@ -98,7 +99,8 @@ class Engine {
   close(){if(this.proc?.stdin.writable)this.proc.stdin.end(JSON.stringify({id:0,method:'shutdown'})+'\n');}
 }
 class TransferCenter {
-  constructor({exe,profile,defaultDir,dialog,shell,parent,send,request,write,safeStorage}){
+  constructor({exe,profile,defaultDir,dialog,shell,parent,send,request,write,safeStorage,ui=zh=>zh}){
+    this.ui=ui;
     Object.assign(this,{profile,defaultDir,dialog,shell,parent,send,request,write});
     const dir=path.join(profile,'transfers');
     this.file=path.join(dir,'batches.json');
@@ -196,7 +198,7 @@ class TransferCenter {
   }
   async local(file){
     if(!file){
-      const r=await this.dialog.showOpenDialog(this.parent(),{properties:['openFile'],filters:[{name:'BT 种子',extensions:['torrent']}]});
+      const r=await this.dialog.showOpenDialog(this.parent(),{properties:['openFile'],filters:[{name:this.ui('BT 种子','BitTorrent file'),extensions:['torrent']}]});
       if(r.canceled)return null;file=r.filePaths[0];
     }
     assert(typeof file==='string'&&path.isAbsolute(file)&&!file.startsWith('\\\\')&&/\.torrent$/i.test(file),'只支持本地 .torrent 文件。');
@@ -314,7 +316,11 @@ class TransferCenter {
     assert(p.mode==='subs'&&p.confirmed===true);
     const subs=files.filter(f=>kind(f.p)!=='video');
     assert(subs.length>0&&subs.length<=100,'需要 1 至 100 份已完成的字幕或压缩包。');
-    assert(subs.every(f=>f.size>0&&f.size<=64*1024**2)&&subs.reduce((v,f)=>v+f.size,0)<=128*1024**2,'字幕或压缩包过大，建议分批选择。');
+    for(const f of subs){
+      const limit=downloadLimit(f.p);
+      assert(f.size>0&&f.size<=limit,'字幕或压缩包为空，或超过该格式的 '+(limit/MIB)+' MiB 限制。');
+    }
+    assert(subs.reduce((v,f)=>v+f.size,0)<=MAX_BATCH_BYTES,'本批字幕超过 '+(MAX_BATCH_BYTES/MIB)+' MiB，请分批选择。');
     const token=id(), dir=path.join(this.profile,'python','subtitles','.transfers',token);
     await io.mkdir(dir,{recursive:true});
     await checked(this.profile,dir);
@@ -392,7 +398,7 @@ class TransferCenter {
       return this.session.entries.slice(p.offset,p.offset+100).map(brief);
     }
     if(op==='directory'){
-      const r=await this.dialog.showOpenDialog(this.parent(),{title:'选择默认下载文件夹',defaultPath:this.state.dir,properties:['openDirectory','createDirectory']});
+      const r=await this.dialog.showOpenDialog(this.parent(),{title:this.ui('选择默认下载文件夹','Choose download folder'),defaultPath:this.state.dir,properties:['openDirectory','createDirectory']});
       if(!r.canceled){
         const dir=await io.realpath(r.filePaths[0]);
         assert((await io.stat(dir)).isDirectory(),'请选择可用的文件夹。');

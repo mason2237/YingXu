@@ -65,6 +65,7 @@ class TransferTests(unittest.TestCase):
     def test_verified_206_resumes(self):
         self.partial(); result=self.run_transfer()
         self.assertTrue(result['resumed']);self.assertEqual(self.path.read_bytes(), BODY)
+        self.assertEqual(self.state['digest'], digest(self.path))
         self.assertEqual(self.server.requests[0]['If-Range'], '"v1"')
     def test_200_and_416_restart_without_joining_objects(self):
         for mode in ('200','416','changed'):

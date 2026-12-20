@@ -3,7 +3,11 @@ from dataclasses import dataclass
 import io
 import re
 
-MAX_BYTES=8*1024*1024
+MIB=1024*1024
+MAX_BYTES=8*MIB
+# PGS stores pictures instead of text. Hash it as a stream, never decode it.
+MAX_SUP_BYTES=256*MIB
+MAX_SUBTITLE_BATCH_BYTES=512*MIB
 MAX_CUES=50000
 MAX_ISSUES=500
 MAX_LINES=250000

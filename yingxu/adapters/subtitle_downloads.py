@@ -6,11 +6,19 @@ from uuid import uuid4, UUID
 from urllib.parse import urlsplit
 
 from .subtitle_sites.zimuku import source_url
+from ..domain.subtitle_document import MIB, MAX_BYTES as MAX_FILE_BYTES, MAX_SUP_BYTES, MAX_SUBTITLE_BATCH_BYTES
 
-MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
-MAX_SESSION_BYTES = 256 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = MAX_SUBTITLE_BATCH_BYTES
+MAX_SESSION_BYTES = 2 * MAX_DOWNLOAD_BYTES
 MAX_SESSION_FILES = 20
 EXTENSIONS = frozenset({".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx", ".zip", ".rar", ".7z"})
+
+
+def download_limit(name):
+    suffix = PureWindowsPath(name).suffix.casefold()
+    if suffix in {'.zip', '.7z', '.rar'}:
+        return MAX_DOWNLOAD_BYTES
+    return min(MAX_DOWNLOAD_BYTES, MAX_SUP_BYTES if suffix == '.sup' else MAX_FILE_BYTES)
 
 
 def same_origin_blob(url, page_url, hosts):
@@ -58,8 +66,9 @@ def reserve_download(root, suggested):
 def inspect_download(path):
     """Recognize a candidate, without treating its name as a matching guarantee."""
     size = path.stat().st_size
-    if not 0 < size <= MAX_DOWNLOAD_BYTES:
-        raise ValueError("下载为空或超过 64 MiB 限制。")
+    limit = download_limit(path)
+    if not 0 < size <= limit:
+        raise ValueError(f"下载为空或超过该格式的 {limit // MIB} MiB 限制。")
     with path.open("rb") as stream:
         head = stream.read(65536)
     suffix = path.suffix.lower()

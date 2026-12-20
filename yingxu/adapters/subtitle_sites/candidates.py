@@ -19,14 +19,17 @@ MAX_CANDIDATES = 60
 
 
 def candidates_script(site, query):
-    payload = json.dumps({"hosts": sorted(site.hosts), "provider": site.provider,
-                          "query": query, "limit": MAX_CANDIDATES}, ensure_ascii=True)
+    if site.provider != 'subhd':
+        # Zimuku results are browsed in the site itself. Keep its search frame
+        # small and avoid duplicating the query in an unused SubHD parser.
+        return """JSON.stringify({status:'unsupported',rows:[]})"""
+    payload = json.dumps({"hosts": sorted(site.hosts), "query": query,
+                          "limit": MAX_CANDIDATES}, ensure_ascii=True)
     return r"""(() => {
       const c = PAYLOAD, u = new URL(location.href);
       const done = (status, rows=[]) => JSON.stringify({status, rows});
       if (u.protocol !== 'https:' || !c.hosts.includes(u.hostname)
           || (u.port && u.port !== '443') || u.username || u.password) return done('untrusted');
-      if (c.provider !== 'subhd') return done('unsupported');
       const norm = s => s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
       if (!u.pathname.startsWith('/search/')
           || norm(decodeURIComponent(u.pathname.slice(8))) !== norm(c.query)) return done('not_results');

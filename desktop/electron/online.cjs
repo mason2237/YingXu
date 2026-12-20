@@ -111,7 +111,10 @@ class OnlineWindow {
   changed(){if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:changed');}
   appearanceChanged(){if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:appearance',this.appearance());}
   notice(message){if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:notice',message);}
-  stop(){this.epoch++;this.clearVerification();clearTimeout(this.timer);this.ticket=null;if(this.view&&!this.view.webContents.isDestroyed())this.view.webContents.stop();}
+  stop({keepPage=false}={}){
+    this.epoch++;this.clearVerification();clearTimeout(this.timer);this.ticket=null;
+    if(!keepPage&&this.view&&!this.view.webContents.isDestroyed())this.view.webContents.stop();
+  }
   verificationState(watch,state){
     if(this.window&&!this.window.isDestroyed())this.window.webContents.send('yingxu:online:verification',
       {taskId:watch.taskId,epoch:watch.epoch,state});
@@ -159,13 +162,30 @@ class OnlineWindow {
     this.watchVerification(ticket,seen);
   }
   async search(frame) {
-    const epoch=this.epoch;await this.show();if(epoch!==this.epoch)return;this.stop();
+    const epoch=this.epoch;await this.show();if(epoch!==this.epoch)return;
     if(!frame.plan||!Array.isArray(frame.plan.hosts)||!safeHttps(frame.plan.home,frame.plan.hosts))throw Error('INVALID_PROVIDER_PLAN');
+    const contents=this.view.webContents;
+    const resume=frame.resume&&safeHttps(contents.getURL(),frame.plan.hosts);
+    // A click during the site's redirect must not abort the verified page.
+    this.stop({keepPage:resume});
     const ticket=this.ticket={...frame,submitted:false};this.hosts=frame.plan.hosts;
     this.view.setVisible(true);
-    this.timer=setTimeout(()=>this.pauseForVerification(ticket,false),20000);
-    if(frame.resume&&safeHttps(this.view.webContents.getURL(),frame.plan.hosts))await this.documentReady();
-    else await this.view.webContents.loadURL(frame.plan.home);
+    this.timer=setTimeout(()=>{
+      if(ticket.submitted&&!contents.isDestroyed()&&!contents.isLoadingMainFrame())
+        this.finish(ticket,{status:'manual',message:'网站未跳转，请在右侧搜索框按回车或切换来源。'});
+      else this.pauseForVerification(ticket,false);
+    },20000);
+    if(!resume)await contents.loadURL(frame.plan.home);
+    else if(!contents.isLoadingMainFrame())await this.documentReady();
+    else {
+      // Chromium may have fired did-finish-load just before this click while
+      // isLoadingMainFrame() is still true. Only fill if no load handled it.
+      ticket.waitingForLoad=true;
+      contents.once('did-stop-loading',()=>{
+        if(this.ticket===ticket&&ticket.waitingForLoad)
+          return this.documentReady().catch(()=>{if(this.ticket===ticket)this.fail('网站页面未能解析，请切换来源或手动浏览。');});
+      });
+    }
   }
   finish(ticket,value) {
     if(this.ticket!==ticket)return;
@@ -181,8 +201,10 @@ class OnlineWindow {
   async documentReady() {
     const ticket=this.ticket,contents=this.view?.webContents;
     if(!ticket||!contents||!safeHttps(contents.getURL(),ticket.plan.hosts))return;
+    ticket.waitingForLoad=false;
     const challenge=await contents.executeJavaScript(ticket.plan.challengeScript);
     if(this.ticket!==ticket)return;
+    if(challenge==null)return;
     if(challenge){
       this.pauseForVerification(ticket,true);return;
     }
@@ -203,7 +225,9 @@ class OnlineWindow {
       ticket.submitted=true;
       const response=await contents.executeJavaScript(ticket.plan.submitScript);
       if(this.ticket===ticket&&response?.status!=='submitted')this.finish(ticket,{status:'manual',message:'未找到可自动填写的搜索框，请在网站输入片名。'});
-    } else this.finish(ticket,{status:'manual',message:'当前页面暂不支持候选解析，可切换备用来源；网站验证须由你完成。'});
+    } else this.finish(ticket,{status:'manual',message:result?.status==='unsupported'?
+      '已提交搜索。请在右侧打开字幕详情，再点「下载右侧页面的字幕」。':
+      '当前页面暂不支持候选解析，可切换备用来源；网站验证须由你完成。'});
   }
   async open(frame) {
     const epoch=this.epoch;await this.show();if(epoch!==this.epoch)return;this.stop();

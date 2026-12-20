@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.0/YingXu-1.1.0-windows-x64.zip"><strong>Download for Windows · 1.1.0</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.1.0">Release notes</a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.0/YingXu-1.1.0-SHA256.txt">SHA-256</a>
+  <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.1/YingXu-1.1.1-windows-x64.zip"><strong>Download for Windows · 1.1.1</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.1.1">Release notes</a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.1/YingXu-1.1.1-SHA256.txt">SHA-256</a>
 </p>
 
 <p align="center">Windows 11 x64 · English / 简体中文 · Portable · Extract the entire archive and run <code>YingXu.exe</code></p>
@@ -84,17 +84,17 @@ Once each video finishes downloading, YingXu compares the title, year, season, e
 
 YingXu remembers the download folder, automatic scanning, subtitle preferences and BitTorrent settings. The cache manager protects files needed for downloads, reviews and undo operations. Appearance settings include light and dark themes, reduced motion and notification sounds.
 
-## Subtitle improvements in 1.1.0
+## Online subtitles
 
-- Complete website verification on the right. When YingXu detects that the challenge has cleared, **Find subtitles** lights up. Click it again to continue.
+- **Version 1.1.1 fixes a Zimuku search issue that left you on the homepage.** Complete verification on the right. When **Find subtitles** turns green, click it once to open the search results. **Cancel search** now appears on the message row below.
 - Online downloads and manual imports support **256 MiB per SUP bitmap subtitle** and 8 MiB per text subtitle. Each batch can contain up to 512 MiB of source files and up to 512 MiB of extracted subtitles. You can match SUP files to videos and check timing in your player.
 - If an earlier version finished downloading an archive but rejected a large subtitle, open **Subtitle inbox** and select **Recheck cache** to retry offline.
 
 ## Before you start
 
-- **Upgrades** — Close the previous version and extract the new build into a separate folder. Version 1.1.0 reuses settings, cached subtitles and drafts from 1.0.0, 0.13.0-rc.5 and 0.13.0-rc.6. Keep a backup.
+- **Upgrades** — Close the previous version and extract the new build into a separate folder. Version 1.1.1 reuses settings, cached subtitles and drafts from 1.1.0, 1.0.0, 0.13.0-rc.5 and 0.13.0-rc.6. Keep a backup.
 - **Privacy** — Local organization runs on your computer. Online searches send your query to the selected website. BitTorrent peers may see your public IP address. Additional public trackers and piece uploads are off by default. Only download content you have permission to use.
-- **Limitations** — A filename match cannot guarantee synchronized dialogue. The 1.1.0 Windows build is unsigned. Screenshots use fictional episodes. The download workflow was tested with local fixtures. Live cloud sign-in and public downloads were not tested. [Validation notes](docs/RELEASE_VALIDATION.md)
+- **Limitations** — A filename match cannot guarantee synchronized dialogue. The 1.1.1 Windows build is unsigned. Screenshots use fictional episodes. The download workflow was tested with local fixtures. Live cloud sign-in and public downloads were not tested. [Validation notes](docs/RELEASE_VALIDATION.md)
 
 [User manual in Chinese](release/README.zh-CN.md) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/mason2237/YingXu/issues)
 

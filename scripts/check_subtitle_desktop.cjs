@@ -34,6 +34,12 @@ async function shot(name){const value=await cdp.call('Page.captureScreenshot',{f
   const remoteTarget=await until(async()=>(await targets()).find(v=>v.url==='about:blank'));
   remote=new CDP(remoteTarget.webSocketDebuggerUrl);await remote.call('Runtime.enable');
   const downloadPage = 'https://zimuku.org/dld/1.html';
+  // A normal Zimuku homepage contains an explanation of the CAPTCHA. It
+  // must not be mistaken for another challenge after manual verification.
+  const challenge = '<title>网站防火墙</title><p>网站访问认证页面</p><label>请输入验证码后继续访问：<input id="intext"></label>';
+  const home = '<title>字幕库</title><form action="/fixture-search"><input type="text" name="q" placeholder="请输入关键词"><input type="submit" value="搜索"></form>'+
+    '<h1>最新字幕</h1><p>进站为什么要输入验证码，因为被持续攻击，若不开启防御会直接卡死。</p>';
+  const searches=[];
   const subtitle = '1\n00:00:01,000 --> 00:00:02,000\n你好 Hello\n';
   const page = `<!doctype html><meta charset="utf-8"><title>Atlas 字幕详情</title>
     <button id="download">下载测试字幕</button><script>
@@ -46,16 +52,31 @@ async function shot(name){const value=await cdp.call('Page.captureScreenshot',{f
     const {method, params} = JSON.parse(event.data);
     if (method !== 'Fetch.requestPaused') return;
     const {requestId, request:{url}} = params;
-    const body = url === downloadPage ? page : '<meta charset="utf-8"><p>网站访问认证</p>';
-    remote.call('Fetch.fulfillRequest', {requestId, responseCode:200,
+    const dest=new URL(url);
+    if(dest.pathname==='/fixture-search')searches.push(dest.searchParams.get('q'));
+    const body = url === downloadPage ? page : dest.pathname==='/verified' ? home :
+      dest.pathname==='/fixture-search' ? '<title>搜索结果</title><p>Atlas</p>' : challenge;
+    remote.call('Fetch.fulfillRequest', {requestId, responseCode:body===challenge?404:200,
       responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],
       body:Buffer.from(body).toString('base64')
     }).catch(()=>{});
   });
   await remote.call('Fetch.enable',{patterns:[{urlPattern:'*'}]});
   await until(()=>online.evaluate("document.querySelector('#tasks').options.length===1"));
+  const searchPosition=()=>online.evaluate("document.querySelector('#search').getBoundingClientRect().right");
+  const initialRight=await searchPosition();
   await online.evaluate("document.querySelector('#search').click();true");
   await until(()=>online.evaluate("!document.querySelector('#use-page').hidden"),30000);
+  assert.equal(await searchPosition(),initialRight);
+  assert.equal(await online.evaluate("document.querySelector('#search').hasAttribute('data-continue')"),false);
+  await remote.call('Page.navigate',{url:'https://zimuku.org/verified'});
+  await until(()=>online.evaluate("document.querySelector('#search[data-continue]:enabled')!==null"));
+  assert.deepEqual(searches,[]);
+  const title=await online.evaluate("document.querySelector('#query').value.trim()");
+  await online.evaluate("document.querySelector('#search').click();true");
+  await until(()=>online.evaluate("document.querySelector('#notice').textContent.includes('已提交搜索')"));
+  assert.deepEqual(searches,[title]);
+  assert.equal(await remote.evaluate("document.title"),'搜索结果');
   await remote.call('Page.navigate',{url:downloadPage});
   await until(()=>remote.evaluate("Boolean(document.querySelector('#download'))"));
   assert.equal(await remote.evaluate("typeof yingxuOnline+':'+typeof yingxuHost+':'+typeof require"),'undefined:undefined:undefined');

@@ -49,12 +49,34 @@ const {OnlineWindow,safeHttps,zimukuDownloadRedirect}=moduleObject.exports;
 
   const scripts=[];let navigations=0;
   manager.show=async()=>{};
-  manager.view={setVisible:()=>{},webContents:{isDestroyed:()=>false,stop:()=>{},getURL:()=> 'https://subhd.me/',
+  manager.view={setVisible:()=>{},webContents:{isDestroyed:()=>false,isLoadingMainFrame:()=>false,stop:()=>{},getURL:()=> 'https://subhd.me/',
     loadURL:async()=>{navigations++;},executeJavaScript:async script=>{scripts.push(script);return script==='challenge'?false:script==='candidates'?JSON.stringify({status:'not_results',rows:[]}):{status:'submitted'};}}};
   await manager.search({resume:true,taskId:'task',effectId:'effect',generation:1,
     plan:{home:'https://subhd.me/',hosts:['subhd.me'],challengeScript:'challenge',candidateScript:'candidates',submitScript:'submit'}});
   assert.deepEqual(scripts,['challenge','candidates','submit']);
   assert.equal(manager.ticket.submitted,true);manager.stop();
+
+  // The user clicks while the verified site is still redirecting. Preserve
+  // that navigation, then submit once on did-finish-load with the same view.
+  let stops=0,onStop;
+  manager.view.webContents.once=(event,fn)=>{assert.equal(event,'did-stop-loading');onStop=fn;};
+  manager.view.webContents.stop=()=>{stops++;};
+  manager.view.webContents.isLoadingMainFrame=()=>true;
+  scripts.length=0;
+  const redirect={resume:true,taskId:'task',effectId:'redirect',generation:1,
+    plan:{home:'https://subhd.me/',hosts:['subhd.me'],challengeScript:'challenge',candidateScript:'candidates',submitScript:'submit'}};
+  await manager.search(redirect);
+  assert.equal(stops,0);assert.equal(navigations,0);assert.deepEqual(scripts,[]);
+  await manager.documentReady();await onStop();
+  assert.deepEqual(scripts,['challenge','candidates','submit']);
+  assert.equal(manager.ticket.submitted,true);
+  scripts.length=0;
+  await manager.search(redirect);await onStop();
+  assert.deepEqual(scripts,['challenge','candidates','submit']);
+  scripts.length=0;
+  await manager.search(redirect);manager.stop();await onStop();
+  assert.equal(stops,1);assert.deepEqual(scripts,[]);
+  manager.view.webContents.isLoadingMainFrame=()=>false;
 
   // A manual challenge can clear by navigation or in place. No site interaction
   // or second browser result is allowed until the user explicitly resumes.

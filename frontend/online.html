@@ -37,9 +37,12 @@
         <option value="bilingual">中英双语优先</option><option value="zh-Hans">简体中文优先</option>
         <option value="zh-Hant">繁体中文优先</option><option value="en">英语优先</option>
       </select>
-      <button id="search" class="primary" disabled>查找字幕</button><button id="cancel" hidden>取消查找</button>
+      <button id="search" class="primary" disabled>查找字幕</button>
     </div>
-    <div class="hint"><span data-icon="info"></span><p id="notice" role="status">核对片名后，点击查找字幕。</p></div>
+    <div class="hint">
+      <span data-icon="info"></span><p id="notice" role="status">核对片名后，点击查找字幕。</p>
+      <button id="cancel" hidden>取消查找</button>
+    </div>
   </header>
   <aside aria-label="视频和下载">
     <div id="task-list" hidden>

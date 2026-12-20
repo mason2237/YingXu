@@ -963,6 +963,8 @@ export const messages = Object.freeze({
   "请在右侧完成网站验证，然后再点一次「查找字幕」。": "Complete verification on the right, then click Find subtitles again.",
   "请核对右侧页面，完成验证后再点一次「查找字幕」。": "Check the page on the right. After verification, click Find subtitles again.",
   "未找到可自动填写的搜索框，请在网站输入片名。": "No search box found. Enter the title on the site.",
+  "网站未跳转，请在右侧搜索框按回车或切换来源。": "The site did not navigate. Press Enter in its search box or try another source.",
+  "已提交搜索。请在右侧打开字幕详情，再点「下载右侧页面的字幕」。": "Search submitted. Open a subtitle on the right, then click Download from current page.",
   "当前页面暂不支持候选解析，可切换备用来源；网站验证须由你完成。": "Cannot parse results. Try another source. Complete any verification yourself.",
   "下载页不属于当前字幕来源，请重新查找。": "Download page does not belong to this source. Search again.",
   "网站没有开始下载。请重试、在右侧完成网站操作，或换个来源。": "Download did not start. Check the website, retry or switch sources.",

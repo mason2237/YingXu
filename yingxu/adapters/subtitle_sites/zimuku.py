@@ -90,10 +90,11 @@ def verification_script():
     """Recognize a website challenge, without reading or answering its CAPTCHA."""
     return r"""(() => {
       const body = (document.body?.innerText || '').slice(0,1800);
-      const text = document.title + ' ' + body;
       const controls = document.querySelectorAll('input[name*="captcha" i],input[placeholder*="验证码"],img[src*="captcha" i],iframe[src*="challenges.cloudflare"],iframe[src*="recaptcha"]');
       if ([...controls].some(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')) return true;
-      if (/网站访问认证|输入(?:图片|图形)?验证码|人机验证|安全验证|verify.{0,20}(human|yourself)|checking your browser/i.test(text)) return true;
+      // The verified home page also displays a FAQ about entering a CAPTCHA.
+      const prompt = /^\s*(?:网站访问认证|(?:请(?:先)?)?输入(?:图片|图形)?验证码|人机验证|安全验证|verify.{0,20}(human|yourself)|checking your browser)/im;
+      if (/^网站防火墙/.test(document.title) || prompt.test(document.title) || prompt.test(body)) return true;
       return document.readyState==='complete' && body.trim() ? false : null;
     })()"""
 
@@ -116,23 +117,33 @@ def submit_search_script(query, hosts=SITE_HOSTS):
         } catch { return false; }
       };
       if (!allowed(location.href)) return {status:'untrusted'};
+      const visible = el => !el.disabled && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
       const candidates = [];
-      for (const form of document.forms) {
-        if (!allowed(form.action || location.href)
-            || !['get','post'].includes(form.method.toLowerCase())) continue;
-        for (const input of form.querySelectorAll('input')) {
-          if (input.disabled || !input.name || !['search','text'].includes(input.type)
-              || !input.getClientRects().length) continue;
-          if (input.type === 'search' || /^(q|keyword|keywords|search|searchword|wd|key)$/i.test(input.name))
-            candidates.push({form,input});
-        }
+      for (const input of document.querySelectorAll('input')) {
+        if (!visible(input) || input.readOnly || !['search','text'].includes(input.type)) continue;
+        const keyword = /(?:关键[词字]|搜索|片名)/.test(input.placeholder);
+        if (!keyword && input.type !== 'search' && !/^(q|keywords?|search|searchword|wd|key)$/i.test(input.name)) continue;
+        const form = input.form;
+        if (form && (!allowed(form.action || location.href) || !['get','post'].includes(form.method))) continue;
+        if (!form && !keyword && input.type !== 'search') continue;
+        candidates.push({form,input});
       }
       if (candidates.length !== 1)
         return {status:candidates.length ? 'ambiguous' : 'no_form', count:candidates.length};
       const {form,input} = candidates[0];
+      const scope = form || input.parentElement;
+      if (!scope || scope===document.body) return {status:'no_control'};
+      const buttons = [...scope.querySelectorAll('button,input[type=submit],input[type=image],input[type=button],[role=button]')]
+        .filter(el => visible(el) && (!el.form || el.form===form) &&
+          (form && el.form===form && /^(submit|image)$/.test(el.type) ||
+           /搜索|查找|search/i.test([el.id,el.className,el.title,el.value,el.textContent,el.getAttribute('aria-label')].join(' '))));
+      if (buttons.length>1 || (!buttons.length && (!form || !input.name))) return {status:'no_control'};
+      const button = buttons[0];
+      if (button?.hasAttribute('formaction') || button?.hasAttribute('formmethod')) return {status:'untrusted'};
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,config.query);
       input.dispatchEvent(new Event('input',{bubbles:true}));
       input.dispatchEvent(new Event('change',{bubbles:true}));
-      HTMLFormElement.prototype.requestSubmit.call(form);
+      if (button) button.click();
+      else HTMLFormElement.prototype.requestSubmit.call(form);
       return {status:'submitted'};
     })()""".replace("PAYLOAD", payload)

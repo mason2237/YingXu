@@ -1,7 +1,7 @@
 {
   "name": "yingxu",
   "productName": "映序",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "main": "main.cjs",
   "license": "PolyForm-Noncommercial-1.0.0",

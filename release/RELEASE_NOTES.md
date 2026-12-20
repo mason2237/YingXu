@@ -1,27 +1,25 @@
-# 映序 YingXu 1.1.0
+# 映序 YingXu 1.1.1
 
 ## 简体中文
 
-- **界面语言**　点右上角的 **English** 或 **简体中文** 可切换两个窗口。重启后保留选择，字幕语言偏好保持不变。
-- **大字幕**　在线下载与手动导入支持单份 256 MiB 的 SUP 图形字幕。文字字幕单份上限为 8 MiB，每批源文件和解压后字幕各最多 512 MiB。旧版已下完但未解压的文件可在「下载暂存」点「重新检查缓存」。
-- **网站验证**　在右侧手动完成验证。检测到验证页面消失后，「查找字幕」会亮起，再点一次继续。
-- **其他修复**　修复部分 Windows 路径引起的启动白屏，减少大文件续传时的重复读取。
+- 修复字幕库验证成功后仍停在首页的问题。映序曾把首页解释验证码的公告误认成验证请求。
+- 在右侧手动完成验证，等 **查找字幕** 变绿后再点一次。即使页面还在跳转，映序也会等页面加载完成，再提交一次片名。
+- **取消查找** 已移到提示行，**查找字幕** 的位置保持不变，减少误触。
 
-**安装与升级**　先退出旧版，下载 `YingXu-1.1.0-windows-x64.zip`，完整解压到新文件夹后双击 `YingXu.exe`。沿用 1.0.0 的配置、暂存字幕和审阅草稿。请保留原目录和备份。可用同页的 SHA-256 文件核对下载。
+**升级**　退出旧版，将 `YingXu-1.1.1-windows-x64.zip` 完整解压到新文件夹，双击 `YingXu.exe`。保留旧版和备份。1.1.1 沿用 1.1.0 和 1.0.0 的设置、暂存字幕与审阅草稿。
 
 ## English
 
-- **Interface language** — Select **English** or **简体中文** in the top right. Both windows update together. The choice persists across restarts and leaves your subtitle preferences intact.
-- **Larger subtitles** — Online downloads and manual imports accept SUP bitmap subtitles up to 256 MiB each and text subtitles up to 8 MiB each. A batch can include up to 512 MiB of source files and 512 MiB of extracted subtitles. For a completed download that failed extraction, open **Subtitle inbox** and choose **Recheck cache**.
-- **Website verification** — Complete the challenge on the right. When **Find subtitles** lights up, click it again to resume.
-- **Other fixes** — Fixed a blank window on startup with some Windows paths and reduced repeated reads when resuming large downloads.
+- Fixed a Zimuku search issue that left you on the homepage after verification. YingXu had mistaken a notice explaining CAPTCHAs for an active challenge.
+- Complete verification on the right, then click **Find subtitles** once when it turns green. If the site is still redirecting, YingXu waits for it to finish before submitting the title once.
+- **Cancel search** now appears on the message row so **Find subtitles** stays in place.
 
-**Install or upgrade** — Close the old version. Extract the entire `YingXu-1.1.0-windows-x64.zip` archive into a new folder and run `YingXu.exe`. YingXu reuses settings, cached subtitles and drafts from 1.0.0. Keep a backup. Use the attached SHA-256 file to verify the download.
+**Upgrade** — Close the previous version. Extract the entire `YingXu-1.1.1-windows-x64.zip` archive into a new folder and run `YingXu.exe`. Keep the old folder and a backup. Version 1.1.1 reuses settings, cached subtitles and drafts from 1.1.0 and 1.0.0.
 
 ---
 
-Windows x64 免安装版，未签名。验证码提醒通过了模拟测试，未实测真实网盘登录或公网下载。音轨同步需自行指定 FFmpeg。仅下载已获授权的内容，BT 节点可能看到你的公网 IP。
+Windows x64 免安装版，未签名。可用同页的 SHA-256 文件核对下载。在线查找会将搜索词发送给所选网站。请仅下载有权使用的内容。
 
-The portable Windows x64 build is unsigned. Verification reminders were tested with simulations. Live cloud sign-in and public downloads were not tested. Audio sync requires a local FFmpeg executable. Only download authorized content. BitTorrent peers may see your public IP address.
+The portable Windows x64 build is unsigned. Use the attached SHA-256 file to verify your download. Online searches send the title to the selected website. Only download content you have permission to use.
 
-[中文指南](https://github.com/mason2237/YingXu/blob/v1.1.0/README.md) · [English guide](https://github.com/mason2237/YingXu/blob/v1.1.0/README.en.md) · [License](https://github.com/mason2237/YingXu/blob/v1.1.0/LICENSE) · [Download engine source and license](https://github.com/mason2237/YingXu/tree/v1.1.0/pan)
+[中文指南](https://github.com/mason2237/YingXu/blob/v1.1.1/README.md) · [English guide](https://github.com/mason2237/YingXu/blob/v1.1.1/README.en.md) · [License](https://github.com/mason2237/YingXu/blob/v1.1.1/LICENSE) · [Download engine source and license](https://github.com/mason2237/YingXu/tree/v1.1.1/pan)

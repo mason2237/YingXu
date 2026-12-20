@@ -33,7 +33,7 @@ html[data-interactions] .query-wrap>input[aria-invalid=true]{box-shadow:none!imp
 #provider-toggle{border-radius:7px;padding:6px 9px;font-size:12px;background:var(--surface-soft);color:var(--secondary);min-height:31px}
 #provider-toggle[aria-pressed=true]{color:var(--warning);background:var(--warning-tint)}
 #search{min-width:126px}
-#cancel{color:var(--danger);border-color:var(--danger-line)}
+#cancel{margin-left:auto;flex:none;min-height:30px;padding:4px 10px;color:var(--danger);border-color:var(--danger-line)}
 button{display:inline-flex;justify-content:center;align-items:center;gap:7px;white-space:nowrap;cursor:pointer;font-weight:540}
 button>span{display:inline-flex;flex:none}
 button svg{width:17px;height:17px}

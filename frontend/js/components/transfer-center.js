@@ -1,6 +1,10 @@
+import {windowInactive,onWindowVisibility} from '../visibility.js';
+import {transferRefresh} from './transfer-refresh.js';
+import {completeDownload} from './outcomes.js';
 import {el,button,iconNode} from './icons.js';
 import {selection,bytes} from './transfer-selection.js';
 import {sample,monitor,tuningDialog} from './transfer-telemetry.js';
+import {cue,accent} from './feedback-cues.js';
 import {enter,queueTransition} from './studio.js';
 import {perform,invalid,revealRows} from './interaction.js';
 import {subtitleFlow,noticeOf,displayState} from './subtitle-flow.js';
@@ -32,12 +36,13 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
   const history=new Map(),cards=new Map(),waiting=new Map();
   let tuning={public:false,shareKiB:0,count:0,status:'off'},liveDialog=null;
   let reading=false,adding=false,session=null,tab='queue',batches=[],received=false,changing=false;
-  let generation=0,repaint,modalId=0,answer=null,captchaPending=false,request=0,applied=0;
+  let generation=0,modalId=0,answer=null,captchaPending=false,request=0,applied=0;
   function message(text,error=false){
     $('message').textContent=text;$('message').classList.toggle('dl-danger',error);
+    if(error)cue('error');
   }
   function error(e){
-    if(dlg.open)$('error').textContent=e.message;
+    if(dlg.open){$('error').textContent=e.message;cue('error');}
     else if(!center.hidden)message(e.message,true);
     else toast(e.message,{tone:'error'});
   }
@@ -46,15 +51,15 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
     try{return await perform(target?.matches?.('button')?target:null,()=>fn(...args));}
     catch(e){error(e);}
   };
-  const flow=subtitleFlow({api,call,run,refresh,choose,prompt,message,toast,getBatch:id=>batches.find(b=>b.id===id)});
+  const flow=subtitleFlow({call,run,refresh,choose,prompt,message,toast,getBatch:id=>batches.find(b=>b.id===id)});
   function show(on){
     const changed=on===center.hidden;
     document.body.dataset.page=on?'downloads':'local';
     local.setAttribute('aria-pressed',!on);download.setAttribute('aria-pressed',on);
     workspace.hidden=on;center.hidden=!on;
     if(changed)document.dispatchEvent(new Event('yingxu:workspace-change'));
-    if(changed)enter(on?center:workspace,on?18:-18);
-    if(on){run(()=>refresh())();if(!session)$('link').focus();}
+    if(changed){enter(on?center:workspace,on?18:-18);cue('navigate');}
+    if(on){if(changed&&received)draw();run(()=>refresh())();if(!session)$('link').focus();}
     else window.dispatchEvent(new Event('resize'));
     document.title=on?'映序 · 下载中心':'映序 · 字幕工作台';
   }
@@ -68,7 +73,11 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
     $('files-tab').setAttribute('aria-pressed',next==='files');
     $('queue-tab').setAttribute('aria-pressed',next==='queue');
     draw();
-    if(changed)enter(next==='queue'?queue:next==='pending'?$('pending'):$('picker'),next==='queue'?-12:12);
+    if(changed){
+      if(next==='queue')updates.visibility();
+      enter(next==='queue'?queue:next==='pending'?$('pending'):$('picker'),next==='queue'?-12:12);
+      if(!reading&&!adding)cue('navigate');
+    }
   }
   local.parentNode.hidden=false;document.body.dataset.page='local';
   local.onclick=()=>show(false);download.onclick=()=>show(true);
@@ -89,7 +98,10 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
     directory(await call('directory'));
     if($('path').title!==before)toast('已设为默认下载文件夹，已有任务位置不变。',{tone:'success'});
   });
+  let currentDirectory;
   function directory(path){
+    if(currentDirectory===path)return;
+    currentDirectory=path;
     const parts=path.split(/[\\/]/);
     const short=path.length>34?'…\\'+parts.slice(-2).join('\\'):path;
     $('dir').textContent='保存到 '+short;
@@ -254,6 +266,7 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
         items.push(...entries);
       }
       session=result;reset(items);choose('files');
+      if(!result.partial)cue('ready',$('files-tab'));
       $('link').value='';syncLink();$('title').textContent=result.title;$('title').title=result.title;
       const tip=result.provider==='torrent'?'开始下载会连接 BT 网络，其他节点可看到你的公网 IP。请勿下载无权使用的内容。':
         ['quark','pan123'].includes(result.provider)?'下载时可能会转存到账号的映序中转目录，完成或取消后清理本次中转副本。':'下载到独立目录，完成后可送入字幕工作台。';
@@ -284,6 +297,7 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
       message('正在创建任务…');
       const result=await call('add',{key:session.key,keys,auto,confirmed:true,subtitles:flow.settings()});
       submitted.add(result.id);
+      if(!result.problem)cue('enqueue',$('queue-tab'));
       if(auto)automatic.add(result.id);
       session=null;reset([]);$('state').value='';choose('queue');
       message(result.problem||'下载保存在独立目录。关闭映序会暂停下载，下次打开可手动继续。',!!result.problem);
@@ -314,7 +328,7 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
         const summary=await adapter.waitJob(result.jobId);
         ok=true;show(false);await load('restore');
         if(scope==='one'&&rowId)await store.select(rowId);
-        toast('已导入 '+summary.imported+' 份，'+summary.assigned+' 项匹配待确认。其余可在候选列表中选择。',{tone:'success'});
+        toast('已导入 '+summary.imported+' 份，'+summary.assigned+' 项匹配待确认。其余可在候选列表中选择。',{tone:'success',cue:'import'});
       }finally{await call('finish',{id,token:result.token,ok});}
     }finally{changing=false;}
   }
@@ -336,29 +350,33 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
   $('bt').onclick=settings;
   async function detail(batch,offset=0){
     const ticket=modal('下载详情',batch.title);
-    if(batch.provider==='torrent'){
-      const panel=monitor(true);body.append(panel.root);
-      const update=()=>{
-        const b=batches.find(b=>b.id===batch.id);
-        panel.render(b,history.get(batch.id),tuning);
+    const panel=batch.provider==='torrent'?monitor(true):null;
+    const infoLines=[];
+    if(panel){
+      body.append(panel.root);
+      liveDialog=()=>{
+        const current=batches.find(b=>b.id===batch.id);
+        panel.render(current,history.get(batch.id),tuning);
+        // One BT task represents the whole torrent. Do not overwrite per-file
+        // values with the batch total if the engine returns multiple tasks.
+        if(current&&infoLines.length===1&&current.expected===1)
+          infoLines[0].textContent=describe(current,current.state==='failed'?current.note:'');
       };
-      liveDialog=update;update();
+      liveDialog();
       actions.append(button('BT 设置','secondary',settings,'signal'));
+    }
+    function describe(file,error=file.error){
+      return states[file.state]+' · '+bytes(file.done)+' / '+bytes(file.size)+(error?' · '+error:'');
     }
     const files=await call('files',{id:batch.id,offset});
     if(ticket!==modalId)return;
+    const fragment=document.createDocumentFragment();
     for(const file of files){
-      const row=el('div','dl-info-row');
-      const info=el('p');
-      const update=current=>{info.textContent=states[current.state]+' · '+bytes(current.done)+' / '+bytes(current.size)+(current.error?' · '+current.error:'');};
-      update(file);
-      if(batch.provider==='torrent'){
-        const metrics=liveDialog;
-        liveDialog=()=>{metrics();const b=batches.find(b=>b.id===batch.id);if(b)update({...b,error:b.state==='failed'?b.note:''});};
-        liveDialog();
-      }
-      row.append(el('strong','',file.name),info);body.append(row);
+      const row=el('div','dl-info-row'),info=el('p','',describe(file));
+      infoLines.push(info);
+      row.append(el('strong','',file.name),info);fragment.append(row);
     }
+    body.append(fragment);
     if(!files.length)body.append(el('p','','没有关联任务，请移除此记录并重新解析。'));
     if(offset)actions.append(button('上一页','secondary',run(()=>detail(batch,offset-80)),'left'));
     if(files.length===80&&offset+80<batch.expected)actions.append(button('下一页','secondary',run(()=>detail(batch,offset+80)),'arrow'));
@@ -374,6 +392,8 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
     try{
       await call(op,{id:b.id,confirmed:true});
       if(op!=='reveal')await refresh();
+      if(op==='pause'||op==='resume')cue(op,cards.get(b.id)?.row.querySelector('.dl-mark'));
+      if(op==='remove')cue('close');
       if(op==='remove')message('任务记录已移除，已完成的文件会保留。');
     }finally{
       waiting.delete(b.id);
@@ -418,8 +438,9 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
     function update(value){
       b=value;
       flow.strip(subtitles,b);
-      if(b.subtitles)row.dataset.pairStage=b.subtitles.stage;
-      state.className='dl-state '+displayState(b);
+      if(b.subtitles && row.dataset.pairStage!==b.subtitles.stage)row.dataset.pairStage=b.subtitles.stage;
+      const className='dl-state '+displayState(b);
+      if(state.className!==className)state.className=className;
       if(!waiting.has(b.id))state.textContent=flow.state(b)||states[b.state];
       if(b.size||b.state!=='running')bar.value=b.state==='completed'?100:Math.min(99.9,100*b.done/(b.size||1));
       percent.textContent=b.state!=='completed'&&b.size?bar.value.toFixed(1)+'%':'';
@@ -440,10 +461,14 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
     return {row,update,pending};
   }
   function draw(){
-    $('count').textContent=batches.length;
+    const count=batches.reduce((sum,b)=>sum+Number(displayState(b)==='running'),0);
+    const badge=document.getElementById('running-count');
+    if(badge.hidden!==!count)badge.hidden=!count;
+    if(badge.textContent!==String(count))badge.textContent=count;
+    // Keep the global counter and notices current, build rows only when visible.
+    if(center.hidden||windowInactive())return;
+    if($('count').textContent!==String(batches.length))$('count').textContent=batches.length;
     flow.drawReview(batches,tab==='pending');
-    const count=batches.filter(b=>displayState(b)==='running').length;
-    const badge=document.getElementById('running-count');badge.hidden=!count;badge.textContent=count;
     if(tab!=='queue')return;
     const list=batches.filter(b=>!$('state').value||displayState(b)===$('state').value);
     const changed=list.length!==cards.size||list.some(b=>cards.get(b.id)?.row.dataset.state!==b.state);
@@ -475,7 +500,7 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
         card.update(b);
       }
     }
-    queue.scrollTop=top;
+    if(queue.scrollTop!==top)queue.scrollTop=top;
     arrive?.();
   }
   async function refresh(force=false){
@@ -486,29 +511,46 @@ export function mountTransfers({adapter,store,load,toast,burst,dismissSuccess}){
     const previous=new Map(batches.map(b=>[b.id,b]));batches=data.batches;
     const ids=new Set(batches.map(b=>b.id));
     for(const id of history.keys())if(!ids.has(id))history.delete(id);
-    for(const b of batches)sample(history,b);
-    draw();liveDialog?.();
+    if(!windowInactive()&&!center.hidden){
+      for(const b of batches)sample(history,b);
+      liveDialog?.();
+    }
+    draw();
     const initialized=received;received=true;
     for(const b of batches){
       if(!initialized&&b.auto&&b.hasVideo&&b.state!=='completed')automatic.add(b.id);
       const fresh=submitted.delete(b.id),type=noticeOf(b);
+      const prior=previous.get(b.id);
+      if(initialized&&prior&&b.subtitles?.stage==='undone'&&prior.subtitles?.stage!=='undone'){
+        toast('已撤销配对 · '+b.title,{tone:'success',cue:'undo'});
+      }
       if(type&&(fresh||initialized&&previous.has(b.id)&&noticeOf(previous.get(b.id))!==type)&&await flow.notice(b)){
         const icon=cards.get(b.id)?.row.querySelector('.dl-mark');
+        let visible=false;
         if(icon&&!center.hidden&&tab==='queue'&&!document.querySelector('dialog[open]')){
           const box=icon.getBoundingClientRect(),viewport=queue.getBoundingClientRect();
-          if(box.top>=viewport.top&&box.bottom<=viewport.bottom)burst?.(icon);
+          if(box.top>=viewport.top&&box.bottom<=viewport.bottom){
+            visible=true;completeDownload(icon,cards.get(b.id).row);burst?.(icon);
+          }
         }
+        if(!visible)requestAnimationFrame(()=>{
+          const notice=document.getElementById('toast');
+          if(notice&&!notice.hidden&&notice.dataset.tone==='success')
+            completeDownload(document.getElementById('toast-symbol'),notice);
+        });
       }
       if(b.state!=='completed'||b.subtitles?.active||b.subtitles?.stage==='waiting')continue;
       if(automatic.delete(b.id)&&!store.busy&&!store.summary.folderId&&!document.querySelector('dialog[open]')&&!reading&&!session)await handoff(b,'scan',true);
     }
   }
+  const updates=transferRefresh({refresh:run(()=>refresh()),hidden:windowInactive,
+    visible:()=>!windowInactive()&&!center.hidden&&(tab==='queue'||!!liveDialog)});
+  onWindowVisibility(updates.visibility);
+  window.addEventListener('pagehide',updates.dispose,{once:true});
   api.onEvent(type=>{
     if(type==='exit'){message('下载组件已退出，请刷新后继续。',true);automatic.clear();tuning={public:false,shareKiB:0};indicate();history.clear();return;}
     if(type==='captcha'){run(checkCaptcha)();return;}
-    const immediate=type==='subtitles'||type==='preferences';
-    if(immediate&&repaint){clearTimeout(repaint);repaint=null;}
-    if(!repaint)repaint=setTimeout(()=>{repaint=null;run(()=>refresh())();},immediate?16:350);
+    updates.event(type);
   });
   document.addEventListener('keydown',e=>{
     if(center.hidden||e.isComposing||document.querySelector('dialog[open]'))return;

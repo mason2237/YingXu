@@ -1,3 +1,4 @@
+import {cue} from './components/feedback-cues.js';
 import {icons,button,iconNode,el} from './components/icons.js';
 import {mountInteractions,invalid,perform,reveal,revealRows} from './components/interaction.js';
 import {SubtitleQuality} from './components/subtitle-quality.js';
@@ -12,7 +13,7 @@ const qualityPanel=new SubtitleQuality(async(action,params)=>{
     if(status.status==='completed')return status.report;
     if(status.status!=='running')throw Error(status.message||'字幕检查未完成');
   }throw Error('检查超时，请稍后重新检查');
-});
+},cue);
 const labels = {
   queued: '等待查找', searching: '正在查找…', awaiting_user: '请在右侧浏览网站结果或完成验证',
   candidates_ready: '选择一条结果下载', selected: '已选择字幕', capturing: '正在读取右侧页面…',
@@ -57,6 +58,7 @@ function notice(message,tone=''){
   if(target.textContent===message && target.dataset.tone===tone)return;
   target.textContent=message;target.dataset.tone=tone;target.scrollTop=0;
   if(tone)reveal(target,4);
+  if(tone==='error')cue('error');
 }
 function errorMessage(error) {
   return String(error.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
@@ -116,6 +118,7 @@ function sync(){
     if(!search.hasAttribute('data-continue')){
       search.setAttribute('data-continue','');
       notice(continueHint,'success');
+      cue('review',search);
     }
     search.title=continueHint;
   }else if(search.hasAttribute('data-continue')){
@@ -166,6 +169,9 @@ async function run(control,action,params,message='',success=''){
   try{
     await perform(control,async()=>{
       const result=await call(action,params);
+      const sound={'online.start':'scan','online.download':'enqueue','online.resumeQueue':'resume',
+        'online.retryDownload':'resume','online.select':'select'}[action];
+      if(sound)cue(sound,control);
       if(action==='online.retryDownload'&&params.cacheOnly)rechecking=params.artifactId;
       if(action==='online.start'&&result.taskId){
         drafts.delete(params.taskId);selected=result.taskId;candidateOffset=0;
@@ -249,6 +255,12 @@ async function refreshPage(){
   $('page').textContent=total<=12?total+' 个视频':(Math.floor(offset/12)+1)+' / '+Math.ceil(total/12);
   if(last!==selected||!drafts.has(selected))loadInput();
   const task=currentTask();
+  if(task && last===selected && lastPhase && task.phase!==lastPhase){
+    if(task.phase==='review_ready')cue('finish');
+    else if(task.phase==='candidates_ready')cue('ready');
+    else if(task.phase==='interrupted')cue('review');
+    else if(task.phase==='failed'&&!task.reason)cue('error');
+  }
   if(task?.reason&&['failed','interrupted','awaiting_user'].includes(task.phase)&&!$('search').hasAttribute('data-continue'))notice(task.reason,task.phase==='failed'?'error':'');
   else if(task?.phase==='review_ready'&&lastPhase!==task.phase)notice('下载完成。在左侧点「匹配到当前视频」即可核对字幕。','success');
   else if(task?.phase==='candidates_ready'&&lastPhase!==task.phase)notice('已找到候选字幕，请核对语言和版本。','success');
@@ -291,7 +303,7 @@ $('query').addEventListener('keydown',event=>{
 $('cancel').onclick=()=>selected&&run($('cancel'),'online.cancel',{taskId:selected},'正在取消…',
   downloadPhases.includes(currentTask()?.phase)?'已取消下载。':'已取消查找。');
 taskSelection.addEventListener('change',()=>{
-  selected=taskSelection.value;candidateOffset=0;candidateSignature='';
+  cue('select');selected=taskSelection.value;candidateOffset=0;candidateSignature='';
   $('candidates').replaceChildren();$('candidate-prev').parentElement.hidden=true;
   loadInput();sync();notice('已切换视频，核对片名后再开始查找。');
     downloads().catch(()=>{});
@@ -300,7 +312,7 @@ taskSelection.addEventListener('change',()=>{
 $('language').addEventListener('change',async()=>{
   if(changingLanguage)return;
   changingLanguage=true;sync();
-  try{sourceLanguage=(await call('online.configure',{language:$('language').value})).language;notice('已保存语言偏好，下次查找时使用。','success');}
+  try{sourceLanguage=(await call('online.configure',{language:$('language').value})).language;cue('save');notice('已保存语言偏好，下次查找时使用。','success');}
   catch{$('language').value=sourceLanguage;}
   finally{changingLanguage=false;sync();}
 });
@@ -332,6 +344,7 @@ try{
 
 async function confirmAction(title,body,action,danger=false){
   const dialog=$('confirmation');if(dialog.open)return false;
+  cue('confirm');
   $('confirmation-title').textContent=title;$('confirmation-body').textContent=body;dialog.returnValue='cancel';
   dialog.dataset.danger=String(danger);
   dialog.querySelector('[value=confirm]').textContent=action;

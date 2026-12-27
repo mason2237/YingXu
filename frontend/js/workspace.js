@@ -12,8 +12,10 @@ import {applyPrototypeMode} from './components/prototype-mode.js';
 import {SubtitleQuality} from './components/subtitle-quality.js';
 import {mountIdentity} from './components/media-identity.js';
 import {mountSync} from './components/subtitle-sync.js';
+import {mountSoftwareUpdates} from './components/software-updates.js';
 import {mountTransfers} from './components/transfer-center.js';
 import {mountStudio} from './components/studio.js';
+import {mountFeedback,cue,accent} from './components/feedback-cues.js';
 import {mountCache} from './components/cache-panel.js';
 
 const $ = id => document.getElementById(id);
@@ -22,7 +24,7 @@ const {LocalWorkspaceDialogs} = await import('./components/local-dialogs.js');
 prepareLocalWorkspace();
 icons(); bindKeyboardFocus(); bindThemeControls();
 const adapter = new LocalAdapter(), store = new WorkspaceStore(adapter);
-const quality = new SubtitleQuality((action,params)=>adapter.request(action,params));
+const quality = new SubtitleQuality((action,params)=>adapter.request(action,params),cue);
 const mountQuality=(host,sub)=>{const context=store.params({rowId:store.details.rowId,subtitleId:sub.subtitleId});const reportHost=el('div','quality-report');host.append(reportHost);quality.mount(reportHost,{scope:'review',...context});mountSync(host,{context,request:(a,p)=>adapter.request(a,p),refresh:()=>load('restore')});};
 const electronHost = globalThis.yingxuHost;
 if (electronHost?.kind === 'electron' && !electronHost.prototype) {
@@ -41,11 +43,14 @@ if (electronHost?.kind === 'electron' && !electronHost.prototype) {
     event.preventDefault();clearDrop();
     if (store.busy) {toast('当前任务尚未结束，请稍候。',{tone:'error'});return;}
     const files = event.dataTransfer?.files;
-    if (files?.length !== 1) {toast('请拖入一个文件夹。',{tone:'error'});return;}
+    if (!files?.length || files.length > 128) {toast('请一次拖入 1 到 128 个文件夹。',{tone:'error'});return;}
     if(document.querySelector('dialog[open]'))return;
-    if(transfers && /\.torrent$/i.test(files[0].name)){transfers.drop(files[0]);return;}
+    if(transfers && files.length===1 && /\.torrent$/i.test(files[0].name)){transfers.drop(files[0]);return;}
     if(transfers && document.body.dataset.page==='downloads'){toast('请拖入 .torrent 文件。扫描目录请切换到字幕工作台。');return;}
-    try {await electronHost.workspace.drop(files[0]);}
+    try {
+      if(files.length===1) await electronHost.workspace.drop(files[0]);
+      else await electronHost.workspace.dropMany(Array.from(files));
+    }
     catch {toast('未能读取该文件夹，请使用“选择文件夹”。',{tone:'error'});}
   });
 }
@@ -54,14 +59,34 @@ const feedback = new WorkspaceFeedback(effects), drawer = new InspectorDrawer(ef
 document.addEventListener('yingxu:workspace-change',()=>feedback.notice.hide({immediate:true}));
 const list = new VirtualFileList(store, $('file-list'), $('list-spacer'), $('list-items'));
 let searchTimer, composing = false, lastScenario = 'scan',localWorkspace = null;
-function toast(message, options) {feedback.toast(message, options);}
+function toast(message, options) {
+  feedback.toast(message, options);
+  const key=options?.cue??(options?.tone==='error'?'error':options?.tone==='success'?'save':null);
+  if(key)cue(key,$('toast-symbol'));
+}
 appearance.addEventListener('error', event => toast(event.detail,{tone:'error'}));
 async function copyName(_text,fileId) {
   try {await adapter.request('file.copyName',{fileId});toast('视频名称已复制',{tone:'success'});}
   catch (error) {toast(error.message,{tone:'error'});}
 }
 async function mutate(action, params = {}) {
-  try {await store.mutate(action, params); toast(action === 'review.confirm' ? '已确认匹配，文件尚未修改' : action === 'review.assign' ? '已更换字幕，请核对后确认' : action === 'review.remove' ? '已移除关联，保留原文件' : params.skipped ? '已跳过此视频' : '已恢复审阅',{tone:'success'});}
+  const changed=params.rowId||store.selectedId;
+  try {
+    await store.mutate(action, params);
+    const key=['review.confirm','review.assign'].includes(action)?'match':action==='review.remove'?'undo':'select';
+    // Wait for the virtual list to commit the updated order; never highlight
+    // another video when the current filter removes the changed row.
+    if (changed) requestAnimationFrame(()=>{
+      const row=$('row-'+changed);
+      if(row?.getAttribute('aria-selected')!=='true')return;
+      accent(key,row.querySelector('.file-icon'));
+      if(key==='match'){
+        animateOnce(row.querySelector('.score-meter i'),[{scale:'.1 1'},{scale:'1 1'}],{duration:380});
+        animateOnce(row.querySelector('.badge'),[{scale:'.91',opacity:.4},{scale:'1.06',opacity:1},{scale:'1'}],{delay:125,duration:310});
+      }
+    });
+    toast(action === 'review.confirm' ? '已确认匹配，文件尚未修改' : action === 'review.assign' ? '已更换字幕，请核对后确认' : action === 'review.remove' ? '已移除关联，保留原文件' : params.skipped ? '已跳过此视频' : '已恢复审阅',{tone:'success',cue:key});
+  }
   catch (error) {toast(error.message,{tone:'error'}); throw error;}
 }
 const dialogs = new LocalWorkspaceDialogs(store, effects, {load: scenario => load(scenario), toast, mutate, feedback});
@@ -87,10 +112,12 @@ function updateSummary() {
   for (const [id, state] of [['count-all','all'], ['count-ready','待整理'], ['count-review','需确认'], ['count-unmatched','未匹配']]) $(id).textContent = counts[state] || 0;
   const folder = adapter.state?.summary || store.summary;
   document.body.dataset.welcome=String(Boolean(transfers && !folder.folderId && !store.error));
-  $('folder-path').textContent = folder.displayPath || (adapter.state?.prototype ? '点击选择文件夹，开始只读扫描' : '可拖入一个本地文件夹');
-  $('folder-path').title = folder.displayPath || '';
-  $('folder-name').textContent = folder.folderName || '选择包含视频与字幕的文件夹';
-  $('folder-name').setAttribute('translate',folder.folderName?'no':'yes');
+  const multiple = folder.folderCount > 1;
+  const caption = multiple ? folder.folderPreview : folder.displayPath;
+  $('folder-path').title = caption || '';
+  $('folder-path').textContent = caption || '可同时拖入多个文件夹';
+  $('folder-name').setAttribute('translate',folder.folderId && !multiple ? 'no' : 'yes');
+  $('folder-name').textContent = multiple ? folder.folderCount + ' 个文件夹' : folder.folderName || '选择包含视频与字幕的文件夹';
   $('preview-count').textContent = subtitleCount;
   $('preview-button').disabled = store.busy || Boolean(store.error) || !subtitleCount;
   $('scan-button').disabled = store.busy || !folder.folderId; $('dataset-button').disabled = store.busy;
@@ -142,7 +169,7 @@ function emptyState() {
   if(document.body.dataset.welcome==='true'){
     $('empty-action').prepend(iconNode('folder'));
     $('empty-title').textContent='整理视频与字幕';
-    $('empty-message').textContent='拖入文件夹自动匹配字幕，预览并确认后才会修改文件。';
+    $('empty-message').textContent='按住 Ctrl 多选或直接拖入多个文件夹，核对预览后再整理。';
   }
   $('empty-state').dataset.state = store.error ? 'error' : filtered ? 'filtered' : 'empty';
   $('empty-icon').innerHTML = '';
@@ -150,6 +177,7 @@ function emptyState() {
 }
 store.addEventListener('change', async event => {
   $('file-list').removeAttribute('data-changing');
+  list.hadDetailsError=Boolean(store.detailsError);
   updateSummary(); emptyState(); renderDetails(); await list.update(event.detail?.reset);
   if (store.busy) return;
   if(event.detail?.reset){
@@ -160,7 +188,10 @@ store.addEventListener('change', async event => {
   if (!store.busy) {feedback.endLoading();feedback.workflow(2);}
 });
 store.addEventListener('selection', () => {
-  updateSummary();renderDetails();list.draw(true);
+  if(store.detailsError||list.hadDetailsError)updateSummary();
+  list.hadDetailsError=Boolean(store.detailsError);
+  renderDetails();list.draw();
+  cue('select');
   const host=$('inspector-content');host.scrollTop=0;
   revealRows(host,':scope > section',8);
   const meter=$('list-items').querySelector('[aria-selected=true] .score-meter i');
@@ -175,16 +206,21 @@ store.addEventListener('busy', () => {
 });
 store.addEventListener('loading', event => {$('footer-status').textContent = event.detail.message;feedback.setLoading(event.detail);});
 async function load(scenario = lastScenario) {
+  if(store.loading)return;
   try {
     await store.load(scenario);localWorkspace?.restoreOptions();
     if (store.error) toast(store.error,{tone:'error'});
     else if (!store.cancelled && document.body.dataset.page!=='downloads') {
       if (scenario !== 'restore') effects.burst(document.querySelector('.folder-symbol'));
-      if (['scan','choose'].includes(scenario)) toast(`扫描完成 · ${store.view.total.toLocaleString()} 个视频`,{tone:'success'});
+      if (['scan','choose','append'].includes(scenario)) toast(`扫描完成 · ${store.view.total.toLocaleString()} 个视频`,{tone:'success',cue:'ready'});
     }
   } finally {$('file-list').setAttribute('aria-busy','false');if (!store.busy) feedback.endLoading();}
 }
-const filter = patch => store.filter(patch).catch(error => toast(error.message));
+function filter(patch){
+  if(store.busy||(!store.error&&!store.filterFailed&&Object.entries(patch).every(([key,value])=>store.filters[key]===value)))return;
+  if(!('search' in patch))cue('select');
+  return store.filter(patch).catch(error=>toast(error.message,{tone:'error'}));
+}
 $('search-input').addEventListener('compositionstart', () => {composing = true; clearTimeout(searchTimer);});
 $('search-input').addEventListener('compositionend', () => {composing = false; filter({search: $('search-input').value});});
 $('search-input').addEventListener('input', () => {clearTimeout(searchTimer); if (!composing) searchTimer = setTimeout(() => filter({search: $('search-input').value}), 100);});
@@ -217,11 +253,12 @@ document.addEventListener('keydown', event => {
   if (event.key in positions) {event.preventDefault(); const index = Math.max(0,Math.min(store.view.total-1,positions[event.key])); store.select(store.view.ids[index]); list.ensureVisible(index);}
   else if (event.key === 'Enter') {event.preventDefault(); toggleDetails(true);}
 });
+if(electronHost?.updates)mountSoftwareUpdates({api:electronHost.updates,dialogs,store,toast});
 const transfers=electronHost?.transfers&&!electronHost.prototype?mountTransfers({
   adapter,store,load,toast,burst:element=>effects.burst(element),
   dismissSuccess:()=>{if($('toast').dataset.tone==='success')feedback.notice.hide({immediate:true});}
 }):null;
-if(transfers){mountStudio();mountCache(adapter);}
+if(transfers){mountStudio();mountFeedback(electronHost.transfers);mountCache(adapter);}
 async function inspectRow(rowId) {
   if(!store.view.ids.includes(rowId))await store.filter({search:'',status:'all',fileType:''});
   const index=store.view.ids.indexOf(rowId);

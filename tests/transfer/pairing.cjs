@@ -17,7 +17,18 @@ function setup(){
 }
 async function check(){
   const {batch,f,flow,owner}=setup();
-  assert.deepEqual(flow.prefs,{enabled:true,language:'bilingual',sounds:true,autoScan:false});
+  assert.deepEqual(flow.prefs,{enabled:true,language:'bilingual',sounds:true,autoScan:false,soundMode:'full',soundVolume:50,soundPack:'classic'});
+  for(const soundPack of ['../wood',1,null,'other',false])assert.throws(()=>flow.preferences({soundPack}));
+  flow.preferences({soundPack:'crystal'});
+  assert.equal(flow.prefs.soundPack,'crystal');
+  for(const soundVolume of [null,-1,101,'40',4.5,true])assert.throws(()=>flow.preferences({soundVolume}));
+  for(const soundMode of ['off',1,false,'FULL'])assert.throws(()=>flow.preferences({soundMode}));
+  owner.state.subtitlePrefs={sounds:false,soundVolume:975,soundMode:'future'};
+  const migrated=new SubtitleFlow(owner,{}).prefs;
+  assert.equal(migrated.sounds,false);assert.equal(migrated.soundVolume,50);assert.equal(migrated.soundMode,'full');
+  flow.preferences({soundMode:'essential',soundVolume:0});
+  assert.deepEqual(new SubtitleFlow(owner,{}).prefs,flow.prefs);
+  flow.preferences({soundVolume:100});
   assert.throws(()=>flow.preferences({sounds:'yes'}));
   assert.throws(()=>flow.preferences({language:'auto'}));
   flow.preferences({enabled:false,language:'zh-Hant',sounds:false,autoScan:true});

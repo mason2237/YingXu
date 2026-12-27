@@ -5,8 +5,8 @@ from pathlib import Path
 
 from ..domain.errors import ProtocolError
 from ..domain.matching import check_cancelled
-from ..domain.review import REVIEW_MODEL, ReviewPlan, ReviewRow, ReviewMatch, path_key
-from ..domain.match_assessment import POLICY_VERSION, AssessmentIndex
+from ..domain.review import MAX_FOLDERS, REVIEW_MODEL, ReviewPlan, ReviewRow, ReviewMatch, path_key
+from ..domain.match_assessment import POLICY_VERSION
 from ..domain.subtitle_policy import DEFAULT_POLICY, VERSION as NEEDS_VERSION, SubtitlePolicy
 from ..domain.media_identity import imdb
 from ..ports.checkpoint import CheckpointStore
@@ -33,7 +33,9 @@ class Drafts:
         for path in (*review.videos,*review.subtitles):
             check_cancelled(stop)
             files.append({'path':str(path),'mark':self.fingerprint(path)})
-        return {'v':1,'folder':str(workspace.folder),'folderMark':asdict(workspace.folder_mark),
+        folders = getattr(workspace, 'folders', ())
+        selection = {'folders': [{'path': str(path), 'mark': asdict(mark)} for path, mark in folders]} if len(folders) > 1 else {}
+        return {'v':1,'folder':str(workspace.folder),'folderMark':asdict(workspace.folder_mark), **selection,
                 'reviewModel':REVIEW_MODEL,
                 'matchPolicy':POLICY_VERSION,
                 'subtitlePolicy':{'version':NEEDS_VERSION,**getattr(data,'subtitle_policy',
@@ -65,8 +67,19 @@ class Drafts:
         migrated = (model != REVIEW_MODEL or policy != POLICY_VERSION or subtitle_policy is not None
                     and saved_policy!={'version':NEEDS_VERSION,**subtitle_policy})
         folder = Path(value['folder'])
-        if not folder.is_absolute() or asdict(self.fs.directory_mark(folder)) != value['folderMark']:
-            raise ProtocolError('DRAFT_CHANGED','草稿目录身份已变化；保留草稿，请重新选择并扫描。')
+        first = {'path': str(folder), 'mark': value['folderMark']}
+        raw = value.get('folders', [first])
+        if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FOLDERS or raw[0] != first:
+            raise ProtocolError('CORRUPT_CHECKPOINT', '草稿中的文件夹清单无效。')
+        folders = {}
+        for entry in raw:
+            check_cancelled(stop)
+            if not isinstance(entry, dict) or not isinstance(entry.get('path'), str):
+                raise ProtocolError('CORRUPT_CHECKPOINT', '草稿中的文件夹信息无效。')
+            root = Path(entry['path'])
+            if not root.is_absolute() or root in folders or asdict(mark := self.fs.directory_mark(root)) != entry.get('mark'):
+                raise ProtocolError('DRAFT_CHANGED','草稿目录身份已变化；保留草稿，请重新选择并扫描。')
+            folders[root] = mark
         if len(value['files'])>20000 or len(value['rows'])>10000:
             raise ProtocolError('CORRUPT_CHECKPOINT','草稿文件数量超出限制。')
         paths = set()
@@ -81,7 +94,7 @@ class Drafts:
         subtitles = tuple(Path(path) for path in value['subtitles'])
         if any(str(path) not in paths for path in (*videos,*subtitles)) or len(set(videos))!=len(videos):
             raise ProtocolError('CORRUPT_CHECKPOINT','草稿引用的文件不完整。')
-        review = ReviewPlan([],[],value['options']['move'],exists=self.fs.exists)
+        review = ReviewPlan([],[],value['options']['move'],exists=self.fs.exists,folders=folders)
         review.videos, review.subtitles = tuple(videos), subtitles
         review.imported = {item['path']:item['metadata'] for item in value['imported']}
         upgrades=value.get('upgrades',{})
@@ -119,8 +132,14 @@ class Drafts:
         if len(set(assigned))!=len(assigned):
             raise ProtocolError('CORRUPT_CHECKPOINT','草稿存在重复分配的字幕。')
         review._replan(stop)
-        review.assessment=AssessmentIndex([row.video for row in review.rows if not row.uses_embedded],subtitles,stop)
+        review.reindex(stop)
+        if len(folders) > 1 and any(review.scope(match.source) not in (None, review.scope(row.video))
+                                    for row in review.rows for match in row.matches):
+            raise ProtocolError('CORRUPT_CHECKPOINT', '匹配来自其他已选文件夹，需重新扫描。')
         data = ReviewData(review,register,scan_id=value['scanId'],revision=value['revision']+int(migrated),
                           warnings=value['warnings'],recognition=recognition)
         if subtitle_policy is not None:data.subtitle_policy=subtitle_policy
-        return folder, self.fs.directory_mark(folder), data, value['options'], value['embeddedOptions']
+        if any(self.fs.directory_mark(path) != mark for path, mark in folders.items()):
+            raise ProtocolError('DRAFT_CHANGED', '恢复时目录已变化，请重新扫描。')
+        data.restored_folders = tuple(folders.items())
+        return folder, folders[folder], data, value['options'], value['embeddedOptions']

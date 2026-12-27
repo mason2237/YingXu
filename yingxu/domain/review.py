@@ -1,13 +1,25 @@
 """In-memory review plan. Scanning and review never mutate media files."""
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 import os
 
-from .matching import (AUTO_APPLY_THRESHOLD, MATCH_THRESHOLD, check_cancelled,
+from .matching import (AUTO_APPLY_THRESHOLD, MATCH_THRESHOLD, EpisodeCandidates, check_cancelled,
                        is_same_path, similarity)
-from .planning import build_plan, destination_for
+from .planning import primary_matches, destination_for
 from .subtitle_variants import VERSION as REVIEW_MODEL, variant_of
 from .match_assessment import AssessmentIndex
+
+
+MAX_FOLDERS = 128
+
+
+def folder_captions(roots):
+    """Distinguish identical season folder names without showing long absolute paths."""
+    names = [root.name or str(root) for root in roots]
+    counts = Counter(name.casefold() for name in names)
+    return tuple(f'{root.parent.name} / {name}' if counts[name.casefold()] > 1 and root.parent.name else name
+                 for root, name in zip(roots, names))
 
 
 def language_of(path: Path) -> str:
@@ -18,7 +30,7 @@ def path_key(path: Path) -> str:
     return os.path.normcase(os.path.abspath(path)).casefold()
 
 
-@dataclass
+@dataclass(slots=True)
 class ReviewMatch:
     source: Path
     target: Path | None = None
@@ -28,7 +40,7 @@ class ReviewMatch:
     needs_review: bool = False
 
 
-@dataclass
+@dataclass(slots=True)
 class ReviewRow:
     video: Path
     matches: list[ReviewMatch] = field(default_factory=list)
@@ -43,8 +55,10 @@ class ReviewRow:
 
 class ReviewPlan:
     def __init__(self, videos: list[Path], subtitles: list[Path], move: bool = False,
-                 *, exists, should_stop=None, progress=None, embedded=None):
+                 *, exists, should_stop=None, progress=None, embedded=None, folders=()):
         self._exists = exists
+        self.folders = tuple(folders)
+        self.folder_captions = folder_captions(self.folders)
         self.videos = tuple(videos)
         self.subtitles = tuple(subtitles)
         self.move = move
@@ -54,39 +68,114 @@ class ReviewPlan:
         self.upgrades = {}
         self.identities = {}
         self.rows = [ReviewRow(video, embedded=(embedded or {}).get(path_key(video), {})) for video in videos]
-        self.assessment = AssessmentIndex([row.video for row in self.rows if not row.uses_embedded],subtitles,should_stop)
+        self.reindex(should_stop)
         self._seed(should_stop, progress)
         self._replan(should_stop)
 
+    def reindex(self, should_stop=None):
+        """Independent roots never compete, even for identical releases or languages."""
+        self.scopes = {}
+        self._local = defaultdict(list)
+        if len(self.folders) > 1:
+            roots = {path: i for i, path in enumerate(self.folders)}
+            for path in (*self.videos, *self.subtitles):
+                check_cancelled(should_stop)
+                info = self.imported.get(path_key(path))
+                if info is not None:
+                    index = info.get('rowIndex')
+                    if index is not None and (type(index) is not int or not 0 <= index < len(self.videos)):
+                        raise ValueError("导入字幕的来源视频已失效。")
+                    # A loose import is offered manually only, outside automatic matching.
+                    self.scopes[path] = self.scopes[self.videos[index]] if index is not None else None
+                    continue
+                scope = next((roots[parent] for parent in path.parents if parent in roots), None)
+                if scope is None:
+                    raise ValueError("文件不属于已选文件夹。")
+                self.scopes[path] = scope
+            for sub in self.subtitles:
+                self._local[self.scope(sub)].append(sub)
+        self.assessment = AssessmentIndex([row.video for row in self.rows if not row.uses_embedded],
+                                          self.subtitles, should_stop, scopes=self.scopes)
+
+    def scope(self, path):
+        return self.scopes.get(path, 0)
+
+    def subtitles_for(self, video, *, manual=False):
+        if not self.scopes:
+            return self.subtitles
+        local = self._local.get(self.scope(video), ())
+        if manual and None in self._local:
+            return (*local, *self._local[None])
+        return local
+
     def _seed(self, should_stop=None, progress=None):
-        report = (lambda done, total: progress(done, total, "matching")) if progress else None
-        eligible = [row for row in self.rows if not row.uses_embedded]
-        for row, item in zip(eligible, build_plan([row.video for row in eligible], list(self.subtitles), self.move,
-                                                 exists=self._exists, should_stop=should_stop, progress=report,assessment=self.assessment)):
-            if item["subtitle"]:
-                row.matches.append(ReviewMatch(item["subtitle"], score=item["score"],needs_review=item['needs_review']))
+        groups = defaultdict(list)
+        for row in self.rows:
+            if not row.uses_embedded:
+                groups[self.scope(row.video)].append(row)
+        total = sum(map(len, groups.values()))
+        offset = 0
+        for rows in groups.values():
+            check_cancelled(should_stop)
+            report = (lambda done, _size: progress(offset + done, total, "matching")) if progress else None
+            selected = primary_matches([row.video for row in rows], self.subtitles_for(rows[0].video),
+                                       self.assessment, should_stop, report)
+            for row, (_, subtitle, score, pending) in zip(rows, selected, strict=True):
+                if subtitle:
+                    row.matches.append(ReviewMatch(subtitle, score=score, needs_review=pending))
+            offset += len(rows)
         # Add distinct, explicitly tagged languages only when the episode and
         # similarity checks pass. Unmarked/duplicate-language files stay candidates.
         used = {path_key(match.source) for row in self.rows for match in row.matches}
+        # Index only unassigned subtitles with a distinct language/purpose.
+        # This avoids re-sorting the entire collection for each episode.
+        extras = defaultdict(list)
+        for sub in self.subtitles:
+            check_cancelled(should_stop)
+            key = path_key(sub)
+            if key in used:
+                continue
+            variant = variant_of(sub)
+            if variant.languages and not variant.ambiguous:
+                extras[self.scope(sub)].append((sub, key, variant.key))
+        indexes = {scope: EpisodeCandidates((sub for sub, _, _ in values), should_stop)
+                   for scope, values in extras.items()}
+        variant_sets = {scope: {variant for _, _, variant in values} for scope, values in extras.items()}
         for index, row in enumerate(self.rows):
             check_cancelled(should_stop)
             if progress:
                 progress(index, len(self.rows), "languages")
             if not row.matches:
                 continue
+            scope = self.scope(row.video)
+            if scope not in indexes:
+                continue
             variants = {variant_of(match.source).key for match in row.matches}
-            options = sorted(self.subtitles, key=lambda sub: (-similarity(row.video, sub), str(sub).casefold()))
-            for sub in options:
+            options = []
+            missing = variant_sets[scope] - variants
+            if not missing:
+                continue
+
+            def all_exact(positions):
+                available = {extras[scope][pos][2] for pos in positions if extras[scope][pos][1] not in used}
+                return missing <= available
+
+            for pos in indexes[scope].best_candidates(row.video, all_exact, should_stop):
                 check_cancelled(should_stop)
-                variant = variant_of(sub)
-                if not variant.languages or variant.ambiguous or variant.key in variants or path_key(sub) in used:
+                sub, key, variant = extras[scope][pos]
+                if variant in variants or key in used:
                     continue
                 score = similarity(row.video, sub)
-                if score <= MATCH_THRESHOLD:
+                if score > MATCH_THRESHOLD:
+                    options.append((sub, key, variant, score))
+            options.sort(key=lambda entry: (-entry[3], str(entry[0]).casefold()))
+            for sub, key, variant, score in options:
+                check_cancelled(should_stop)
+                if variant in variants or key in used:
                     continue
-                row.matches.append(ReviewMatch(sub, score=score,needs_review=not self.assessment.assess(row.video,sub).auto_eligible))
-                variants.add(variant.key)
-                used.add(path_key(sub))
+                row.matches.append(ReviewMatch(sub, score=score, needs_review=not self.assessment.assess(row.video, sub).auto_eligible))
+                variants.add(variant)
+                used.add(key)
 
         if progress:
             progress(len(self.rows), len(self.rows), "languages")
@@ -97,9 +186,10 @@ class ReviewPlan:
         for index, row in enumerate(self.rows):
             check_cancelled(should_stop)
             for match in row.matches:
-                self._owners[path_key(match.source)] = index
+                key = path_key(match.source)
+                self._owners[key] = index
                 match.target = destination_for(row.video, match.source, reserved,
-                                               self.move or path_key(match.source) in self.imported or path_key(match.source) in self.upgrades, exists=self._exists)
+                                               self.move or key in self.imported or key in self.upgrades, exists=self._exists)
                 reserved.add(path_key(match.target))
 
     def owner(self, subtitle: Path) -> int | None:
@@ -119,7 +209,7 @@ class ReviewPlan:
             if metadata["rowIndex"] is not None:
                 grouped.setdefault(metadata["rowIndex"], []).append(path)
         self.subtitles += tuple(new_paths)
-        self.assessment = AssessmentIndex([row.video for row in self.rows if not row.uses_embedded],self.subtitles)
+        self.reindex()
         assigned = 0
         for index, paths in grouped.items():
             row = self.rows[index]
@@ -132,10 +222,10 @@ class ReviewPlan:
     def candidates(self, index: int):
         row = self.rows[index]
         return sorted(((sub, similarity(row.video, sub), self.owner(sub), language_of(sub))
-                       for sub in self.subtitles), key=lambda item: (-item[1], str(item[0]).casefold()))
+                       for sub in self.subtitles_for(row.video, manual=True)), key=lambda item: (-item[1], str(item[0]).casefold()))
 
     def assign(self, index: int, subtitle: Path, replace: Path | None = None):
-        if index < 0 or index >= len(self.rows) or subtitle not in self.subtitles:
+        if index < 0 or index >= len(self.rows) or subtitle not in self.subtitles_for(self.rows[index].video, manual=True):
             raise ValueError("字幕不属于当前扫描结果")
         owner = self.owner(subtitle)
         if owner is not None and owner != index:

@@ -1,5 +1,6 @@
 import {el,button,iconNode} from './icons.js';
-import {interfaceSounds} from './interface-sounds.js';
+import {mountSoundPanel} from './sound-panel.js';
+import {cue,accent} from './feedback-cues.js';
 import {revealRows} from './interaction.js';
 
 const $=name=>document.getElementById('dl-'+name);
@@ -17,7 +18,7 @@ export function noticeOf(b){
   if(b.state!=='completed')return '';
   const f=b.subtitles;
   if(!f||f.stage==='matched')return 'finish';
-  return f.stage==='failed'?'error':'';
+  return f.stage==='failed'?'error':f.stage==='pending'?'review':'';
 }
 export function displayState(b){
   if(b.state!=='completed'||!b.subtitles)return b.state;
@@ -25,26 +26,32 @@ export function displayState(b){
   return f.active||f.stage==='waiting'?'running':f.review?'failed':'completed';
 }
 
-export function subtitleFlow({api,call,run,refresh,choose,prompt,message,toast,getBatch}){
-  const enabled=$('auto-subs'),language=$('sub-language'),sounds=document.getElementById('ui-sounds'),autoScan=$('auto');
-  const cues=interfaceSounds(api),pending=$('pending'),groups=new Map(),expanded=new Set(),pages=new Map();
+export function subtitleFlow({call,run,refresh,choose,prompt,message,toast,getBatch}){
+  const enabled=$('auto-subs'),language=$('sub-language'),autoScan=$('auto');
+  const pending=$('pending'),groups=new Map(),expanded=new Set(),pages=new Map();
   const inFlight=new Set();
-  let prefs={enabled:true,language:'bilingual',sounds:true,autoScan:false},writing=0,jumpTo='';
-  sounds.closest('label').hidden=false;
+  let prefs=null,writing=0,jumpTo='',saving=Promise.resolve();
+  const audio=mountSoundPanel(run(save));
   function sync(values){
     if(!values||writing)return;
     prefs=values;
     const changed=enabled.checked!==values.enabled;
     enabled.checked=values.enabled;language.value=values.language;language.disabled=!values.enabled;
-    autoScan.checked=values.autoScan;sounds.checked=values.sounds;cues.set(values.sounds);
+    autoScan.checked=values.autoScan;audio.sync(values);
     if(changed)enabled.dispatchEvent(new Event('sync'));
   }
   function settings(){return {enabled:enabled.checked,language:language.value};}
-  for(const control of [enabled,language,sounds,autoScan])control.addEventListener('change',run(async()=>{
-    writing++;language.disabled=!enabled.checked;
-    if(control===sounds)cues.set(sounds.checked);
-    try{prefs=await call('subtitlePrefs',{...settings(),sounds:sounds.checked,autoScan:autoScan.checked});}
-    finally{writing--;sync(prefs);}
+  // Patch only the edited fields. Serialize rapid changes so a pending list
+  // refresh or an earlier preference reply cannot undo the last gesture.
+  function save(patch){
+    writing++;
+    const task=saving.then(()=>call('subtitlePrefs',patch));
+    saving=task.then(values=>{prefs=values;},()=>{}).finally(()=>{writing--;sync(prefs);});
+    return task;
+  }
+  for(const control of [enabled,language,autoScan])control.addEventListener('change',run(()=>{
+    language.disabled=!enabled.checked;
+    return save({...settings(),autoScan:autoScan.checked});
   }));
   function state(b){
     const f=b.subtitles;
@@ -136,7 +143,8 @@ export function subtitleFlow({api,call,run,refresh,choose,prompt,message,toast,g
     // Leave an open review in place as its row runs, until it has a final result.
     const list=batches.filter(b=>b.state==='completed'&&(b.subtitles?.review||b.subtitles?.active&&groups.has(b.id)));
     const count=list.reduce((n,b)=>n+(b.subtitles.review||Number(groups.get(b.id)?.dataset.count)||0),0);
-    $('pending-count').textContent=count;$('pending-tab').classList.toggle('sf-counted',count>0);
+    if($('pending-count').textContent!==String(count))$('pending-count').textContent=count;
+    $('pending-tab').classList.toggle('sf-counted',count>0);
     if(!visible)return;
     const ids=new Set(list.map(b=>b.id));
     for(const [id,group] of groups)if(!ids.has(id)){group.remove();groups.delete(id);}
@@ -185,6 +193,7 @@ export function subtitleFlow({api,call,run,refresh,choose,prompt,message,toast,g
     const f=b.subtitles;
     if(!f)return;
     if(host.dataset.revision===String(f.revision))return;
+    const previous=host.dataset.stage;
     host.dataset.stage=f.stage;host.dataset.revision=f.revision;host.className='sf-strip';
     const line=el('div','sf-line sf-overview'),track=el('ol','sf-track'),buttons=el('div','sf-line sf-buttons');
     const phase=stepOf[f.stage]??0;
@@ -212,6 +221,11 @@ export function subtitleFlow({api,call,run,refresh,choose,prompt,message,toast,g
     hint.title=hint.textContent;
     sub.append(hint);
     host.replaceChildren(line,sub);
+    if(previous&&previous!==f.stage&&!idle){
+      const step=track.querySelector('.sf-current i')||track.lastElementChild?.firstElementChild;
+      accent(f.stage==='matched'?'match':f.review?'review':'select',step);
+      if(stepOf[previous]!==phase)accent('preview',status);
+    }
     if(!f.active&&sample){
       const toggle=action('配对明细','details',()=>{if(!expanded.delete(b.id))expanded.add(b.id);return syncDetails();},'chevron');
       async function syncDetails(){
@@ -225,9 +239,9 @@ export function subtitleFlow({api,call,run,refresh,choose,prompt,message,toast,g
     const type=noticeOf(b);
     if(!type||!await call('claimNotice',{id:b.id,type}))return false;
     const ok=type==='finish',paired=b.subtitles&&b.state==='completed';
-    const label=ok?(paired?'已配好 '+b.subtitles.matched+' 份字幕':'下载完成'):(paired?'字幕未完成，可单独重试':'下载未完成');
-    toast(label+' · '+b.title,{tone:ok?'success':'error'});
-    cues.play(type);return ok;
+    const label=type==='review'?'字幕待处理':ok?(paired?'已配好 '+b.subtitles.matched+' 份字幕':'下载完成'):(paired?'字幕未完成，可单独重试':'下载未完成');
+    toast(label+' · '+b.title,{tone:ok?'success':type==='review'?'info':'error',cue:type});
+    return ok;
   }
-  return {settings,sync,strip,drawReview,state,notice,confirm:()=>cues.play('confirm')};
+  return {settings,sync,strip,drawReview,state,notice,confirm:()=>cue('confirm',$('dialog-title'))};
 }

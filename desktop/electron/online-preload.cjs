@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('yingxuOnline',{
   appearance:()=>ipcRenderer.invoke('yingxu:online:appearance'),
   setLanguage:value=>ipcRenderer.invoke('yingxu:online:language',value),
   onChange:callback=>subscribe('yingxu:online:changed',callback),
+  cue:key=>ipcRenderer.invoke('yingxu:online:cue',key),
   onNotice:callback=>subscribe('yingxu:online:notice',callback),
   onVerification:callback=>subscribe('yingxu:online:verification',callback),
   onAppearance:callback=>subscribe('yingxu:online:appearance',callback),

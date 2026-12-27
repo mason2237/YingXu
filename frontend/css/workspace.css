@@ -145,9 +145,6 @@ select {border: 0; font-size: 12px; padding: 5px; color: var(--muted); backgroun
 .preview-pagination {display: flex; align-items: center; justify-content: space-between; padding: 9px 26px; font-size: 11px; color: var(--soft); flex-shrink: 0;}
 .preview-pagination > div {display: flex; gap: 6px;}
 .confirmation-strip {display: flex; flex-direction: column; gap: 7px; padding: 14px 28px; background: var(--surface-soft); border-top: 1px solid var(--line); flex-shrink: 0;}
-.confirmation-strip label {display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted);}
-.confirmation-strip > span {font-size: 11px; color: var(--soft); padding-left: 22px;}
-.confirmation-strip input {accent-color: var(--blue);}
 .history-dialog {width: 770px;}
 #history-content {padding: 0 28px 23px; max-height: calc(100vh - 250px); overflow: auto;}
 .history-summary {padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-raised);}

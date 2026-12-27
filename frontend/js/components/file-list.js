@@ -65,12 +65,12 @@ export class VirtualFileList {
     if (this.store.busy) {this.range = '';return;}
     const visible = new Map();
     rows.forEach((row, index) => {
-      const signature = JSON.stringify(row);
       const previous = this.nodes.get(row.rowId);
+      const signature = previous?.row === row ? previous.signature : JSON.stringify(row);
       const item = previous?.signature === signature ? previous.item : this.createRow(row);
       const set = (name,value) => {if (item.getAttribute(name) !== String(value)) item.setAttribute(name,value);};
       set('aria-rowindex',start + index + 1);set('aria-selected',row.rowId === this.store.selectedId);
-      visible.set(row.rowId,{item,signature});
+      visible.set(row.rowId,{item,signature,row});
     });
     for (const child of [...this.items.children]) if (visible.get(child.dataset.rowId)?.item !== child) child.remove();
     let cursor = this.items.firstElementChild;
@@ -92,6 +92,12 @@ export class VirtualFileList {
       const names = el('div', 'file-names'); const title = el('div', 'file-name'); title.title = row.video.name;
       const dot = row.video.name.lastIndexOf('.'); title.append(el('span', 'file-stem', row.video.name.slice(0, dot)), el('span', 'file-extension', row.video.name.slice(dot)));
       const subtitle = el('div', 'file-subtitle');
+      if (row.video.folderLabel) {
+        const label = el('span','source-folder',row.video.folderLabel);
+        label.title = row.video.folderLabel;
+        label.setAttribute('translate','no');
+        subtitle.append(label);
+      }
       if (row.embeddedSatisfied) {
         const accepted = row.embedded.tracks.filter(track => row.embedded.acceptedTrackIds.includes(track.trackId));
         accepted.slice(0,2).forEach(track => subtitle.append(language(track.language)));

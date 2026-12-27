@@ -1,3 +1,4 @@
+import {adaptiveEffects} from './performance-mode.js';
 import {windowInactive,onWindowVisibility} from '../visibility.js';
 import {bindChoiceGroup} from '../../vendor/design-systems/lens/components.js';
 import {LensRuntime, ENHANCED_MATERIAL, LENS_ORIGIN, drawApplicationArtwork, drawToolbarArtwork} from './lens-runtime.js';
@@ -10,15 +11,15 @@ import {desktopHost, isDesktopHost} from '../channel.js';
 
 const TOOLBAR_MATERIAL = Object.freeze({refraction: .48, blur: .08, dispersion: .12});
 const TOOLBAR_STANDARD = Object.freeze({refraction: .32, blur: .10, dispersion: .06});
-const materialKey = state => [state.resolvedTheme,state.glassEnabled,state.particlesEnabled,state.reducedMotion,state.strength,state.mistEnabled].join('|');
+const materialKey = state => [state.resolvedTheme,state.glassEnabled,state.particlesEnabled,state.reducedMotion,state.strength,state.mistEnabled,state.frost,state.accent,state.effectsMode].join('|');
 
 export class Effects {
   constructor(host, canvas) {
     this.appearanceKey = materialKey(appearance.state);
-    Object.assign(this, {glassEnabled: appearance.state.glassEnabled, particlesEnabled: appearance.state.particlesEnabled,
-      manualReduced: appearance.state.reducedMotion, strength: appearance.state.strength, mistEnabled: appearance.state.mistEnabled});
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.abort = new AbortController();
+    this.quality=adaptiveEffects(appearance.state.effectsMode,this.abort.signal,()=>this.configure());
+    this.applyPreferences();
     this.runtimes = [];
     this.particles = new ParticleFeedback(canvas, () => this.reduced);
 
@@ -55,8 +56,7 @@ export class Effects {
       const key = materialKey(state);
       if (key === this.appearanceKey) {this.onChange?.();return;}
       this.appearanceKey = key;
-      Object.assign(this, {glassEnabled: state.glassEnabled, particlesEnabled: state.particlesEnabled,
-        manualReduced: state.reducedMotion, strength: state.strength, mistEnabled: state.mistEnabled});
+      if(state.effectsMode!==this.quality.budget.manual)this.quality.select(state.effectsMode);
       this.allRuntimes.forEach(runtime => runtime.setTheme(state.resolvedTheme));
       this.configure();
     }, {signal: this.abort.signal});
@@ -93,13 +93,25 @@ export class Effects {
   syncFilter(status) {
     if (status !== this.activeFilter) {this.activeFilter = status; this.choice.setValue(status);}
   }
+  applyPreferences() {
+    const state=appearance.state,full=this.quality.budget.level==='full';
+    this.glassEnabled=state.glassEnabled&&full;
+    this.particlesEnabled=state.particlesEnabled&&full;
+    this.manualReduced=state.reducedMotion;
+    this.strength=state.strength;
+    this.mistEnabled=state.mistEnabled&&full;
+  }
   configure() {
+    this.applyPreferences();
     document.documentElement.dataset.reduced = String(this.reduced);
     for (const runtime of this.allRuntimes) {
       runtime.setReduced(this.manualReduced);
-      runtime.setMaterial(runtime === this.runtimes[0]
+      const base = runtime === this.runtimes[0]
         ? (this.strength === 'standard' ? TOOLBAR_STANDARD : TOOLBAR_MATERIAL)
-        : (this.strength === 'standard' ? 'thick' : ENHANCED_MATERIAL));
+        : (this.strength === 'standard' ? 'thick' : ENHANCED_MATERIAL);
+      const delta=(appearance.state.frost-52)/100;
+      runtime.setMaterial(typeof base==='string'||!delta ? base : {...base,
+        refraction:base.refraction*(1-delta*.56),blur:Math.max(.015,base.blur+delta*.16)});
       if (this.glassEnabled) runtime.start(); else runtime.stop();
     }
     this.particles.enabled = this.particlesEnabled;
@@ -113,6 +125,7 @@ export class Effects {
     const entries = this.allRuntimes.map(runtime => runtime.stats());
     return {
       glassMode: entries.some(item => item.mode === 'webgl2') ? 'webgl2' : 'fallback',
+      effectsLevel:this.quality.budget.level,effectsReason:this.quality.budget.reason,
       glassEnabled: this.glassEnabled, reduced: this.reduced, strength: this.strength,
       glassFrames: entries.reduce((sum, item) => sum + item.frames, 0),
       glassRunning: entries.some(item => item.running),

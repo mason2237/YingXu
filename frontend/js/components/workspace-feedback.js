@@ -39,12 +39,14 @@ export class WorkspaceFeedback {
     this.progressRuntime.stop();
   }
   toast(message, options) {this.notice.show(message, options);}
-  startLoading() {this.notice.hide({immediate:true});this.tips.hide();this.effects.setTaskBusy(true);$('loading-state').hidden = false;this.setLoading({message:this.local ? '正在处理本地任务…' : '正在准备示例数据…'});}
+  startLoading(kind='') {
+    $('loading-state').dataset.job=kind;
+    this.notice.hide({immediate:true});this.tips.hide();this.effects.setTaskBusy(true);$('loading-state').hidden = false;this.setLoading({message:this.local ? '正在处理本地任务…' : '正在准备示例数据…'});}
   setLoading({message,done,total}) {
-    $('loading-label').textContent = message;
+    if (this.message!==message) {this.message=message;$('loading-label').textContent=message;}
     const known = Number.isFinite(total) && total > 0 && Number.isFinite(done) && done >= 0;
     $('loading-progress').hidden = !known; $('loading-indeterminate').hidden = known;
-    this.progressVisible = known;this.refreshMotion();
+    if(this.progressVisible!==known){this.progressVisible=known;this.refreshMotion();}
     if (known) {this.progress.setValue(Math.min(100,done/total*100),{animate:!this.effects.reduced});$('loading-detail').textContent = `${Math.min(done,total).toLocaleString()} / ${total.toLocaleString()} 条`;}
     else $('loading-detail').textContent = '正在读取，请稍候';
   }
@@ -55,8 +57,14 @@ export class WorkspaceFeedback {
     const enabled = this.progressVisible && this.effects.glassEnabled;
     if (enabled !== this.progressRuntime.enabled) {if (enabled) this.progressRuntime.start();else this.progressRuntime.stop();}
   }
-  endLoading() {this.progressVisible = false;this.refreshMotion();$('loading-state').hidden = true;this.effects.setTaskBusy(false);}
-  workflow(step) {document.querySelectorAll('[data-workflow]').forEach(node => {const current = Number(node.dataset.workflow) === step;node.classList.toggle('current',current);if (current) node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');});}
+  endLoading() {
+    if ($('loading-state').hidden && !this.progressVisible) return;
+    this.progressVisible=false;this.refreshMotion();$('loading-state').hidden=true;this.effects.setTaskBusy(false);
+  }
+  workflow(step) {
+    if(this.step===step)return;
+    this.step=step;
+    document.querySelectorAll('[data-workflow]').forEach(node => {const current = Number(node.dataset.workflow) === step;node.classList.toggle('current',current);if (current) node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');});}
   destroy() {this.progressRuntime.destroy();this.progress.destroy();this.notice.destroy();this.tips.destroy();}
 }
 

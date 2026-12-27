@@ -15,13 +15,16 @@ from yingxu.version import VERSION
 from scripts.release_payload import digest, hash_bundle, python_sources, release_documents, stage_frontend, version_resource
 from scripts.setup_electron import ELECTRON_SHA256, VERSION as ELECTRON_VERSION
 
+# Keep Chromium UI languages used by the application, including OS fallbacks.
+RUNTIME_LOCALES = {'en-US.pak', 'en-GB.pak', 'zh-CN.pak', 'zh-TW.pak'}
 BUILD = ROOT/'work/build/electron'
 DIST = ROOT/'outputs/releases'/VERSION
 BUNDLE = DIST/'YingXu'
 INPUTS = BUILD/'release-inputs.json'
 DESKTOP_FILES = ('desktop/electron/main.cjs', 'desktop/electron/preload.cjs', 'desktop/electron/package.json',
                  'desktop/electron/online.cjs', 'desktop/electron/online-preload.cjs', 'desktop/electron/transfer-center.cjs',
-                 'desktop/electron/bt-tuning.cjs', 'desktop/electron/subtitle-flow.cjs', 'desktop/electron/subtitle-limits.cjs',
+                 'desktop/electron/folder-selection.cjs', 'desktop/electron/bt-tuning.cjs', 'desktop/electron/subtitle-flow.cjs', 'desktop/electron/subtitle-limits.cjs',
+                 'desktop/electron/software-updates.cjs', 'desktop/electron/update-handoff.cjs',
                  'scripts/desktop_backend_entry.py', 'scripts/build_electron.py', 'scripts/build_utils.py', 'scripts/release_payload.py', 'run_electron.py')
 DESKTOP_FILES += ('scripts/build_sync_runtime.py','scripts/sync_worker_entry.py','requirements-sync.txt','scripts/hooks/hook-webrtcvad.py')
 
@@ -36,10 +39,13 @@ def validate_bundle(assets):
     internal = BUNDLE/'python/_internal'
     required = ['YingXu.exe', 'LICENSE', 'LICENSES.chromium.html', 'resources/app/main.cjs',
                 'resources/app/preload.cjs', 'resources/app/package.json', 'resources/app/online.cjs',
-                'resources/app/online-preload.cjs', 'resources/app/transfer-center.cjs', 'resources/app/bt-tuning.cjs', 'resources/app/subtitle-flow.cjs', 'resources/app/subtitle-limits.cjs', 'python/YingXuBackend.exe',
+                'resources/app/online-preload.cjs', 'resources/app/transfer-center.cjs', 'resources/app/folder-selection.cjs', 'resources/app/bt-tuning.cjs', 'resources/app/subtitle-flow.cjs', 'resources/app/subtitle-limits.cjs',
+                'resources/app/software-updates.cjs', 'resources/app/update-handoff.cjs', 'python/YingXuBackend.exe',
                 'python/_internal/pymediainfo/MediaInfo.dll', 'python/_internal/pymediainfo/License.html']
     for name in required:
         if not (BUNDLE/name).is_file():raise RuntimeError('Missing release resource: '+name)
+    if {p.name for p in (BUNDLE/'locales').glob('*.pak')} != RUNTIME_LOCALES:
+        raise RuntimeError('Unexpected Chromium languages')
     actual = {p.relative_to(internal/'frontend').as_posix(): digest(p)
               for p in (internal/'frontend').rglob('*') if p.is_file()}
     if actual != {key.lstrip('/'): value for key, value in assets.items()}:
@@ -60,7 +66,7 @@ def validate_bundle(assets):
             raise RuntimeError('Optional worker payload mismatch')
     if inputs['desktopSources'] != {name: digest(ROOT/name) for name in DESKTOP_FILES}:
         raise RuntimeError('Desktop sources changed since compilation; rebuild')
-    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs', 'transfer-center.cjs', 'bt-tuning.cjs', 'subtitle-flow.cjs', 'subtitle-limits.cjs'):
+    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs', 'transfer-center.cjs', 'folder-selection.cjs', 'bt-tuning.cjs', 'subtitle-flow.cjs', 'subtitle-limits.cjs', 'software-updates.cjs', 'update-handoff.cjs'):
         if digest(BUNDLE/'resources/app'/name) != inputs['desktopSources']['desktop/electron/'+name]:
             raise RuntimeError('Packaged desktop source changed: '+name)
 
@@ -100,6 +106,7 @@ def finalize(assets, archive):
     manifest = json.loads((BUNDLE/'BUILD_MANIFEST.json').read_text(encoding='utf8'))
     manifest.update({'entry': 'YingXu.exe', 'helper': 'python/YingXuBackend.exe',
                      'profile': '%LOCALAPPDATA%/YingXu/SubtitlePreview-rc5', 'electron': ELECTRON_VERSION,
+                     'runtimeLocales':sorted(RUNTIME_LOCALES),
                      'electronArchiveSha256': ELECTRON_SHA256, 'unsigned': True,
                      'onlineContainer': 'Isolated Electron WebContentsView; no local preload or business authority'})
     if (BUNDLE/'SYNC_RUNTIME.json').is_file():manifest['optionalSyncRuntime']=json.loads((BUNDLE/'SYNC_RUNTIME.json').read_text(encoding='utf8'))
@@ -137,10 +144,12 @@ def main():
     with zipfile.ZipFile(archive) as source:
         for member in source.infolist():
             if not (BUNDLE/member.filename).resolve().is_relative_to(BUNDLE.resolve()):raise RuntimeError('Unsafe runtime archive path')
+            if member.filename.startswith('locales/') and Path(member.filename).name not in RUNTIME_LOCALES:
+                continue
             if member.filename != 'resources/default_app.asar':source.extract(member, BUNDLE)
     (BUNDLE/'electron.exe').rename(BUNDLE/'YingXu.exe')
     app = BUNDLE/'resources/app';app.mkdir(parents=True)
-    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs', 'transfer-center.cjs', 'bt-tuning.cjs', 'subtitle-flow.cjs', 'subtitle-limits.cjs'):shutil.copy2(ROOT/'desktop/electron'/name, app/name)
+    for name in ('main.cjs', 'preload.cjs', 'package.json', 'online.cjs', 'online-preload.cjs', 'transfer-center.cjs', 'folder-selection.cjs', 'bt-tuning.cjs', 'subtitle-flow.cjs', 'subtitle-limits.cjs', 'software-updates.cjs', 'update-handoff.cjs'):shutil.copy2(ROOT/'desktop/electron'/name, app/name)
     engine=ROOT/'work/tools/pan-engine.exe'
     if engine.is_file():
         (BUNDLE/'tools').mkdir(exist_ok=True)

@@ -29,7 +29,7 @@ function zimukuDownloadRedirect(url,page,hosts,grant) {
 }
 
 class OnlineWindow {
-  constructor({request,write,appearance,setLanguage,icon,incoming,diagnostics=false}) {
+  constructor({request,write,appearance,setLanguage,cue,icon,incoming,diagnostics=false}) {
     Object.assign(this,{request,write,appearance,icon,incoming,diagnostics});
     this.window=null;this.view=null;this.ticket=null;this.timer=null;this.epoch=0;
     this.grant=null;this.grantTimer=null;this.offers=new Map();this.received=0;this.downloadCount=0;
@@ -43,6 +43,14 @@ class OnlineWindow {
     ipcMain.handle('yingxu:online:appearance',event=>{
       if(!this.window||event.sender!==this.window.webContents||event.senderFrame!==this.window.webContents.mainFrame)throw Error('UNTRUSTED_ONLINE_FRAME');
       return this.appearance();
+    });
+    // Only the local sidebar, never the remote WebContentsView, may signal the mixer.
+    ipcMain.handle('yingxu:online:cue',(event,key)=>{
+      if(!this.window||event.sender!==this.window.webContents||event.senderFrame!==this.window.webContents.mainFrame||
+         event.senderFrame.origin!=='yingxu://app'||
+         !['scan','ready','enqueue','review','confirm','finish','error','save','select','resume','pause'].includes(key))
+        throw Error('INVALID_ONLINE_CUE');
+      cue?.(key);
     });
     ipcMain.handle('yingxu:online:language',(event,value)=>{
       if(!this.window||event.sender!==this.window.webContents||event.senderFrame!==this.window.webContents.mainFrame||

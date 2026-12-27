@@ -86,7 +86,7 @@ export class LensRuntime {
         system.sound.stop();
         cancelAnimationFrame(system.jelly.frame); system.jelly.frame = 0;
         if (system.renderer) {cancelAnimationFrame(system.renderer.frame); system.renderer.frame = 0;}
-      } else {
+      } else if (this.enabled) {
         system.jelly.wake();
         if (system.renderer?.lost && system.renderer.gpuLease?.active) system.renderer.resumeGPU();
         system.renderer?.invalidate();
@@ -167,7 +167,7 @@ export class LensRuntime {
         if (renderer.rectDirty || jelly.frame || jelly.gesture) readGeometry();
       };
       renderer.render = now => {
-        if (this.occluded) {renderer.frame = 0;renderer.lastTime = 0;return;}
+        if (!this.enabled || this.occluded || windowInactive()) {renderer.frame = 0;renderer.lastTime = 0;return;}
         this.frames++; render(now);
       };
     }
@@ -229,6 +229,7 @@ export class LensRuntime {
   stop() {
     if (!this.system || !this.enabled) return;
     this.enabled = false; this.stage.classList.add('opaque');
+    this.system.jelly.cancel(true);
     this.system.renderer?.set({opaque: true});
   }
 

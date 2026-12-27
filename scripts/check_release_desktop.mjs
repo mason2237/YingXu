@@ -9,7 +9,8 @@ import {fileURLToPath} from 'node:url';
 import {CdpClient} from './cdp_client.mjs';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const executable=process.argv[2];
+const args=process.argv.slice(2),background=args.includes('--background');
+const executable=args.find(arg=>arg!=='--background');
 const output=path.join(ROOT,`work/test-results/release-model-${Date.now()}`),media=path.join(output,'media');
 fs.mkdirSync(media,{recursive:true});
 fs.writeFileSync(path.join(media,'The.Movie.2024.S01E01.1080p.WEB-DL-GROUP.mkv'),'generated unchanged video');
@@ -22,11 +23,12 @@ async function until(check){let error;for(let i=0;i<400;i++){try{const v=await c
 let child,page,browser,logs='';const exceptions=[];
 try{
   const port=await new Promise(resolve=>{const server=net.createServer();server.listen(0,'127.0.0.1',()=>{const p=server.address().port;server.close(()=>resolve(p));});});
-  const env={...process.env,YINGXU_PYTHON:path.join(ROOT,'.venv-core/Scripts/python.exe')};delete env.ELECTRON_RUN_AS_NODE;
+  const env={...process.env,YINGXU_PYTHON:process.env.YINGXU_PYTHON||path.join(ROOT,'.venv-core/Scripts/python.exe')};delete env.ELECTRON_RUN_AS_NODE;
   if(executable)delete env.YINGXU_PYTHON;
-  child=spawn(executable||path.join(ROOT,'work/tools/electron-45.0.0/electron.exe'),[...(executable?[]:[path.join(ROOT,'desktop/electron')]),'--diagnostics',
+  child=spawn(executable||env.YX_ELECTRON||path.join(ROOT,'work/tools/electron-45.0.0/electron.exe'),[...(executable?[]:[path.join(ROOT,'desktop/electron')]),'--diagnostics',
+    ...(background?['--test-background','--mute-audio','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']:[]),
     `--profile=${path.join(output,'profile')}`,`--test-folder=${media}`,`--remote-debugging-port=${port}`,'--remote-debugging-address=127.0.0.1'],
-    {cwd:ROOT,env,windowsHide:false,stdio:['ignore','pipe','pipe']});
+    {cwd:ROOT,env,windowsHide:background,stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',v=>logs+=v);child.stderr.on('data',v=>logs+=v);
   const target=await until(async()=>(await fetch(`http://127.0.0.1:${port}/json/list`).then(r=>r.json())).find(v=>v.url==='yingxu://app/workspace.html'));
   page=await CdpClient.open(target.webSocketDebuggerUrl);await page.send('Runtime.enable');
@@ -46,7 +48,7 @@ try{
   for(const label of ['强制/片段','SDH','名称识别','The Movie','WEB-DL'])assert.ok(text.includes(label),label);
   const languageLabels=await evaluate("[...document.querySelectorAll('#inspector-content .language')].map(n=>n.getAttribute('aria-label'))");
   for(const label of ['简体中文','繁体中文'])assert.ok(languageLabels.includes(label),label);
-  await evaluate("[...document.querySelectorAll('#inspector-content button')].find(b=>b.textContent==='选择字幕').click();true");
+  await evaluate("document.querySelector('#inspector-content .compare-link').click();true");
   const chosen=await until(()=>evaluate(`(()=>{const card=[...document.querySelectorAll('#candidate-list .candidate-card')].find(c=>/\\.(?:en|eng)\\.srt$/.test(c.querySelector('h3')?.textContent)&&!c.querySelector('button')?.disabled);const b=card?.querySelector('button');return b&&{label:b.textContent,name:card.querySelector('h3').textContent};})()`));
   assert.equal(chosen.label,'替换相同语言与用途');
   await evaluate(`(()=>{const card=[...document.querySelectorAll('#candidate-list .candidate-card')].find(c=>c.querySelector('h3')?.textContent===${JSON.stringify(chosen.name)});card.querySelector('button').click();})()`);
@@ -58,8 +60,10 @@ try{
   assert.ok(subs.some(s=>s.targetName.endsWith('.en.forced.srt')));assert.ok(subs.some(s=>s.targetName.endsWith('.en.sdh.srt')));
   assert.ok(subs.find(s=>s.name===chosen.name)?.manual);
   await evaluate(`(()=>{const panel=document.getElementById('inspector-content');const item=[...panel.querySelectorAll('.subtitle-detail')].find(n=>n.textContent.includes('强制/片段'));if(item)panel.scrollTop+=item.getBoundingClientRect().top-panel.getBoundingClientRect().top-12;})()`);
-  await page.send('Page.enable');const shot=await page.send('Page.captureScreenshot',{format:'png'});
-  fs.writeFileSync(path.join(output,'variants.png'),Buffer.from(shot.data,'base64'));
+  if(!background){
+    await page.send('Page.enable');const shot=await page.send('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(path.join(output,'variants.png'),Buffer.from(shot.data,'base64'));
+  }
   await page.send('Page.reload');
   await until(()=>evaluate(`document.documentElement.dataset.ready==='true'&&document.querySelectorAll('.subtitle-detail:not(.embedded-track)').length===5&&document.querySelector('#inspector-content').textContent.includes(${JSON.stringify(chosen.name)})`));
   assert.deepEqual(snapshot(),before);assert.equal(exceptions.length,0,JSON.stringify(exceptions));

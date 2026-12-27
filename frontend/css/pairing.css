@@ -1,6 +1,4 @@
 /* The subtitle phase belongs to the same transfer card, including on retry. */
-.ui-sounds-row[hidden]{display:none!important}
-.ui-sounds-row{margin-top:6px;padding:10px 0 0;border-top:1px solid var(--line)}
 #dl-message{flex:1;min-width:0}
 .dl-sub-prefs,.dl-sub-prefs label,.sf-line,.sf-track,.sf-track li{display:flex;align-items:center;gap:10px}
 .dl-sub-prefs{margin-left:auto;white-space:nowrap;flex:none}

@@ -1,12 +1,14 @@
+import {studioDefaults,applyStudioTheme} from './studio-theme.js';
 import {transitionTheme, cancelThemeTransition} from '../vendor/design-systems/theme-transition.js';
 import {desktopHost, isDesktopHost} from './channel.js';
 
-const defaults = {theme: 'system', resolvedTheme: 'light', systemTheme: 'light', glassEnabled: true,
+const defaults = {...studioDefaults, theme: 'system', resolvedTheme: 'light', systemTheme: 'light', glassEnabled: true,
   strength: 'enhanced', particlesEnabled: true, reducedMotion: false, mistEnabled: true, lighting: 'enhanced', nativeHdr: true};
 class Appearance extends EventTarget {
   constructor() {
     super();
     this.state = Object.freeze({...defaults, ...globalThis.__yingxuAppearance});
+    applyStudioTheme(this.state);
     document.documentElement.dataset.lighting = this.state.lighting;
     document.documentElement.dataset.hdrOutput = this.state.displayOutput?.nativeHdrActive ? 'active' : 'sdr';
     this.connected = false; this.version = 0; this.pendingOrigin = null;
@@ -34,7 +36,7 @@ class Appearance extends EventTarget {
   receive(next, origin) {
     if (JSON.stringify(next) === JSON.stringify(this.state)) return this.current;
     const themeChanged = next.resolvedTheme !== this.state.resolvedTheme;
-    this.state = Object.freeze({...next});
+    this.state = Object.freeze({...defaults,...next});
     const version = ++this.version;
     const apply = async () => {
       if (version !== this.version) return;
@@ -42,6 +44,7 @@ class Appearance extends EventTarget {
       root.dataset.theme = next.resolvedTheme; root.dataset.themePreference = next.theme;
       root.dataset.reduced = String(this.reduced);
       root.dataset.lighting = next.lighting;
+      applyStudioTheme(this.state);
       root.dataset.hdrOutput = next.displayOutput?.nativeHdrActive ? 'active' : 'sdr';
       this.dispatchEvent(new CustomEvent('change', {detail: this.state}));
       // Chromium pauses rAF while taking View Transition snapshots. The Lens

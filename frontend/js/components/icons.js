@@ -1,5 +1,8 @@
 const paths = {
+  update: '<path d="M5 8a8 8 0 0 1 14-1l1.2 2M20.2 4.5V9h-4.5M19 16a8 8 0 0 1-14 1l-1.2-2M3.8 19.5V15h4.5M12 15V8m-2.5 2.5L12 8l2.5 2.5"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c2 0 2.5-1.8 1.6-3-1.3-1.6-.3-3.2 1.2-3.2h2.6c2.2 0 3.6-1.6 3.6-4C21 6 16.6 3 12 3Z"/><circle cx="7" cy="12" r=".9"/><circle cx="10" cy="8" r=".9"/><circle cx="15.5" cy="8.5" r=".9"/>',
   exit: '<path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-4-4 4 4-4 4"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
   pause: '<rect x="5.5" y="4.5" width="4" height="15" rx="1.3"/><rect x="14.5" y="4.5" width="4" height="15" rx="1.3"/>',
   play: '<path d="M7 4.5q0-1.5 1.5-.6l11 7q1.4 1 0 2.1l-11 7Q7 21 7 19.4Z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2M10.5 11H12"/>',

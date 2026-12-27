@@ -187,6 +187,39 @@ class TransferCenter {
     this.flow.reconcile();
   }
   tasksFor(b){return [...this.tasks.values()].filter(t=>inside(b.dir,t.saveDir));}
+  // Snapshot for rendering only. Match each distinct save directory to its
+  // batch ancestors once. Mutating actions still check the live task map.
+  groupTasks(){
+    const batches=this.state.batches;
+    if(batches.length<3)return null;
+    const groups=new Map(),roots=new Map(),owners=new Map();
+    const key=value=>process.platform==='win32'?value.toLowerCase():value;
+    for(const batch of batches){
+      const dir=key(path.resolve(batch.dir));
+      if(!roots.has(dir))roots.set(dir,[]);
+      roots.get(dir).push(batch);
+      groups.set(batch,[]);
+    }
+    for(const task of this.tasks.values()){
+      let matches=owners.get(task.saveDir);
+      if(!matches){
+        matches=[];
+        let dir=path.resolve(task.saveDir);
+        for(;;){
+          const candidates=roots.get(key(dir));
+          if(candidates)for(const batch of candidates){
+            if(inside(batch.dir,task.saveDir))matches.push(groups.get(batch));
+          }
+          const parent=path.dirname(dir);
+          if(parent===dir)break;
+          dir=parent;
+        }
+        owners.set(task.saveDir,matches);
+      }
+      for(const list of matches)list.push(task);
+    }
+    return groups;
+  }
   async source(text,local=false){
     assert(typeof text==='string'&&text.length>0&&text.length<16384,'请粘贴一个网盘分享或磁力链接。');
     const {shares}=await this.engine.call('detect',{text});
@@ -272,8 +305,7 @@ class TransferCenter {
   getBatch(token){
     const b=this.state.batches.find(b=>b.id===token);assert(b,'该批次已移除。');return b;
   }
-  view(b){
-    const tasks=this.tasksFor(b);
+  view(b,tasks=this.tasksFor(b)){
     const state=tasks.some(t=>['running','queued'].includes(t.status))?'running':
       tasks.some(t=>t.status==='paused')?'paused':
       tasks.length&&tasks.every(t=>t.status==='completed')&&tasks.length===b.expected?'completed':'failed';
@@ -383,8 +415,9 @@ class TransferCenter {
     }
     if(op==='list'){
       if(p.refresh||!this.engine.proc&&this.state.batches.length)await this.refresh();
-      this.flow.reconcile();
-      return {dir:this.state.dir,batches:this.state.batches.filter(b=>b.id!==this.creatingId).map(b=>this.view(b)),
+      const groups=this.groupTasks();
+      this.flow.reconcile(groups);
+      return {dir:this.state.dir,batches:this.state.batches.filter(b=>b.id!==this.creatingId).map(b=>this.view(b,groups?.get(b))),
         tuning:this.tuningState(),subtitlePrefs:this.flow.prefs};
     }
     if(op==='subtitlePrefs')return this.flow.preferences(p);
@@ -424,7 +457,7 @@ class TransferCenter {
     if(op==='claimNotice'){
       const {state,subtitles:f}=this.view(b);
       const type=state==='failed'||state==='completed'&&f?.stage==='failed'?'error':
-        state==='completed'&&(!f||f.stage==='matched')?'finish':'';
+        state==='completed'&&(!f||f.stage==='matched')?'finish':state==='completed'&&f?.stage==='pending'?'review':'';
       if(!type||p.type!==type||b.notices?.[type])return false;
       b.notices={...b.notices,[type]:true};
       try{this.save();return true;}catch(error){delete b.notices[type];throw error;}

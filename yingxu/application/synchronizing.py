@@ -32,7 +32,8 @@ class Synchronizing:
             return self.engine.speech_cache.clear()
         data=ws.require_review(params);index=data.index(params['rowId']);row=data.review.rows[index]
         if action=='sync.references':
-            values=[{'subtitleId':key,'name':path.name} for key,path in data.subtitle_ids.items()]
+            values=[{'subtitleId':key,'name':path.name} for key,path in data.subtitle_ids.items()
+                    if data.review.scope(path) in (None, data.review.scope(row.video))]
             offset,limit=params.get('offset',0),params.get('limit',20)
             return {'rows':values[offset:offset+limit],'total':len(values),'offset':offset}
         if action=='sync.results':
@@ -43,7 +44,9 @@ class Synchronizing:
             source=self.source(data,index,params['subtitleId']);mode=params['syncMode'];session=ws.session_id
             if mode not in {'manual','reference','audio'}:raise ProtocolError('UNAVAILABLE','不支持的时间处理方式。')
             reference=data.subtitle_ids.get(params.get('referenceId'))
-            if mode=='reference' and (not reference or reference==source):raise ProtocolError('INVALID_REQUEST','请明确选择另一份可信本地参考字幕。')
+            if mode=='reference' and (not reference or reference==source or
+                                      data.review.scope(reference) not in (None, data.review.scope(row.video))):
+                raise ProtocolError('INVALID_REQUEST','请明确选择另一份可信本地参考字幕。')
             def work(worker):
                 read=ws.quality.reader.read(source,encoding=params.get('encoding','auto'),should_stop=worker.stop.is_set)
                 report=analyze(read,should_stop=worker.stop.is_set)

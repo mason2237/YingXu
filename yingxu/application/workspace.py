@@ -7,7 +7,7 @@ from uuid import uuid4
 from ..domain.errors import ProtocolError
 from ..domain.matching import ScanCancelled
 from ..domain.media import DEFAULT_OPTIONS, LANGUAGES
-from ..domain.review import path_key
+from ..domain.review import MAX_FOLDERS, folder_captions, path_key
 from ..ports.tasks import TaskRunner
 from ..ports.workspace import Filesystem, HistoryReader, MediaInspector, Previewer, Settings
 from .scanning import scan
@@ -15,6 +15,7 @@ from .executing import Execution
 from .subtitle_needs import SubtitleNeeds
 from .media_identity import MediaIdentity
 from .content_matching import ContentMatching
+from .duplicates import DuplicateReport
 
 
 class Workspace:
@@ -29,6 +30,8 @@ class Workspace:
         self.native_busy = False
         self.session_id = None
         self.folder = self.folder_id = self.folder_mark = None
+        self.folders = ()
+        self.folder_preview = ""
         self.folder_pending = False
         self.data = None
         self.revision = 0
@@ -55,6 +58,7 @@ class Workspace:
         self.identity = MediaIdentity(self,identity_reader) if identity_reader else None
         self.synchronizing = None
         self.content_matching=ContentMatching(self)
+        self.duplicates = DuplicateReport(self)
         self.draft_status = {'restored':False,'message':''}
 
     @property
@@ -100,33 +104,77 @@ class Workspace:
         return self.paths[identifier]
 
     def accept_folder(self, folder, *, dropped=False):
+        return self.accept_folders((folder,), dropped=dropped)
+
+    def require_selection(self, identifier):
+        if not self.folder_id or self.folder_id != identifier:
+            raise ProtocolError('NOT_FOUND', '文件夹选择已变化，请重新打开列表。')
+
+    def accept_folders(self, folders, *, dropped=False, append_to=None):
+        """Validate the entire selection before invalidating any existing review."""
         self.require_idle()
-        mark = self.fs.directory_mark(folder)
+        selected = {}
+        if append_to is not None:
+            self.require_selection(append_to)
+            selected.update((path_key(path), path) for path, _ in self.folders)
+        for path in folders:
+            selected.setdefault(path_key(path), path)
+        if not 1 <= len(selected) <= MAX_FOLDERS:
+            raise ProtocolError('INVALID_REQUEST', f'请选择 1 到 {MAX_FOLDERS} 个不同的文件夹。')
+        if append_to is not None and len(selected) == len(self.folders):
+            return False
+        checked = tuple((path, self.fs.directory_mark(path)) for path in selected.values())
         if self.drafts: self.drafts.store.clear('workspace','online')
         self.draft_status = {'restored':False,'message':''}
         self.invalidate_online()
         with self._path_lock:
             self.paths.clear()
             self.path_ids.clear()
-        self.folder, self.folder_mark = folder, mark
-        self.folder_id = self.register(folder)
+        self.duplicates.clear()
+        self.set_selection(checked)
         self.data = None
         self.revision += 1
         self.folder_pending = True
         self.finished = False
         self.invalidate_preview()
         self.emit('folder.changed', {'dropped': dropped})
+        return True
+
+    def set_selection(self, checked):
+        self.folders = checked
+        self.folder, self.folder_mark = checked[0]
+        self.folder_id = self.register(self.folder)
+        captions = folder_captions(tuple(root for root, _ in checked))
+        self.folder_preview = '  ·  '.join(name[:64] for name in captions[:3]) + ('  …' if len(captions) > 3 else '')
+
+    def folder_selection(self, action, params):
+        self.require_idle()
+        self.require_selection(params['folderId'])
+        entries = {self.register(path): path for path, _ in self.folders}
+        if action == 'folder.list':
+            start = params.get('offset', 0)
+            page = list(entries.items())[start:start + params.get('limit', 30)]
+            return {'total': len(entries), 'offset': start,
+                    'entries': [{'fileId': fid, 'displayPath': str(path)} for fid, path in page]}
+        keep = set(params['folderIds'])
+        if not keep or not keep.issubset(entries):
+            raise ProtocolError('NOT_FOUND', '只能保留当前列表中的文件夹。')
+        if len(keep) != len(entries):
+            self.accept_folders([path for fid, path in entries.items() if fid in keep])
+        return self.summary()
 
     def summary(self):
         data = self.data
         return {
             'mode': 'local', 'scanId': data.scan_id if data else None,
             'revision': data.revision if data else self.revision,
-            'folderId': self.folder_id, 'folderName': self.folder.name if self.folder else '尚未选择文件夹',
+            'folderId': self.folder_id, 'folderCount': len(self.folders),
+            'folderName': (self.folder.name or str(self.folder)) if self.folder else '尚未选择文件夹',
             'displayPath': str(self.folder) if self.folder else '',
+            'folderPreview': self.folder_preview,
             'counts': data.counts if data else {'all': 0},
             'subtitleCount': data.subtitle_count if data else 0,
-            'embeddedSatisfiedCount': sum(row.uses_embedded and not row.skipped for row in data.review.rows) if data else 0,
+            'embeddedSatisfiedCount': data.embedded_count if data else 0,
             'embeddedOptions': dict(self.embedded), 'options': dict(self.options),
             'needsScan': bool(self.folder and not data), 'folderPending': self.folder_pending,
             'finished': self.finished, 'lastResultId': self.last_result_id,
@@ -217,7 +265,7 @@ class Workspace:
         self.require_idle()
         if not self.folder or params['folderId'] != self.folder_id:
             raise ProtocolError('NOT_FOUND', '请先选择文件夹。')
-        if self.fs.directory_mark(self.folder) != self.folder_mark:
+        if any(self.fs.directory_mark(path) != mark for path, mark in self.folders):
             raise ProtocolError('PATH_UNREADABLE', '目录已变化，请重新选择。')
         self.invalidate_preview()
         self.invalidate_online()
@@ -229,11 +277,13 @@ class Workspace:
         def complete(value):
             data, draft = value
             self.draft_publish(draft)
+            self.duplicates.clear()
             self.data, self.revision = data, data.revision
             self.draft_status = {'restored':False,'message':''}
             return {'scanId': data.scan_id, 'summary': self.summary()}
         def work(worker):
-            data = scan(root,mark,options,embedded,revision,self.register,self.fs,self.inspector,worker,self.recognition)
+            data = scan(root, mark, options, embedded, revision, self.register, self.fs, self.inspector,
+                        worker, self.recognition, folders=self.folders)
             return data, self.draft_capture(data,worker.stop.is_set,fresh=True)
         return self.launch('scan', work, complete, '正在读取视频与字幕…')
 
@@ -293,7 +343,7 @@ class Workspace:
                 self.draft_status = {'restored':False,'message':error}
                 return {'restored':False,'message':error}
             self.folder,self.folder_mark,self.data,self.options,self.embedded = restored
-            self.folder_id = self.register(self.folder)
+            self.set_selection(self.data.restored_folders)
             self.revision = self.data.revision
             self.draft_status = {'restored':True,'message':'已恢复上次审阅与字幕队列；新增文件请重新扫描，整理前需重新预览确认。'}
             if getattr(self.data.review,'model_migrated',False):
@@ -354,6 +404,8 @@ class Workspace:
             raise
 
     def dispatch(self, action, params, session):
+        if action.startswith('duplicates.'):
+            return self.duplicates.dispatch(action, params)
         if action=='content.compare':return self.content_matching.dispatch(params)
         if action.startswith('sync.'):
             if self.synchronizing is None:raise ProtocolError('UNAVAILABLE','字幕时间处理组件未配置。')
@@ -363,6 +415,8 @@ class Workspace:
             return self.identity.dispatch(action,params)
         if action.startswith('requirements.'):
             return self.needs.dispatch(action,params)
+        if action in {'folder.list', 'folder.keep'}:
+            return self.folder_selection(action, params)
         if action == 'app.state':
             return self.state()
         if action == 'result.export':
@@ -430,11 +484,12 @@ class Workspace:
         if action.startswith('review.'):
             data = self.require_review(params)
             if action in {'review.query', 'review.ids'}:
-                result = data.query({**params, 'includeIds': True})
+                # Slice first. Rebuilding every ID for each requested page is quadratic.
+                limit = params.get('limit', 200 if action == 'review.ids' else 100)
+                result = data.query({**params, 'limit': limit, 'includeIds': False})
+                result['ids'] = [row['rowId'] for row in result['rows']]
                 if action == 'review.ids':
-                    offset, limit = params.get('offset', 0), params.get('limit', 200)
-                    return {'ids': result['ids'][offset:offset+limit], 'total': result['total'], 'offset': offset}
-                result['ids'] = result['ids'][params.get('offset', 0):params.get('offset', 0)+len(result['rows'])]
+                    return {'ids': result['ids'], 'total': result['total'], 'offset': params.get('offset', 0)}
                 result['idsPaged'] = params.get('includeIds', True)
                 result['offset'] = params.get('offset', 0)
                 result['rows'] = [list_row(row) for row in result['rows']]
@@ -515,7 +570,7 @@ def list_row(row):
     shown_tracks = [track for track in embedded.get('tracks', []) if track['trackId'] in accepted][:2]
     return {key: row[key] for key in ('rowId', 'video', 'state', 'matchCount', 'subtitles', 'warnings', 'episode', 'embeddedSatisfied')} | {
         'importedCandidateCount':row.get('importedCandidateCount',0),
-        'video': {key: row['video'][key] for key in ('fileId', 'name', 'extension')},
+        'video': {key: row['video'][key] for key in ('fileId', 'name', 'extension', 'folderLabel') if key in row['video']},
         'subtitles': [{key: sub[key] for key in ('name', 'language', 'score')} for sub in row['subtitles'][:2]],
         'warnings': row['warnings'][:1], 'warningCount': len(row['warnings']),
         'embedded': {'tracks': [{'trackId': track['trackId'], 'language': track['language']} for track in shown_tracks],

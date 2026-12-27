@@ -5,14 +5,16 @@ from ..domain.matching import VIDEO_EXTS, SUB_EXTS, check_cancelled
 
 
 def collect_media(folder: Path, recursive: bool = True, *, should_stop=None,
-                  progress=None, on_error=None) -> tuple[list[Path], list[Path]]:
+                  progress=None, on_error=None, separate_roots=None) -> tuple[list[Path], list[Path]]:
     videos: list[Path] = []
     subtitles: list[Path] = []
     visited = 0
     if recursive:
         for current, dirs, files in os.walk(folder, onerror=on_error or (lambda _error: None)):
             check_cancelled(should_stop)
-            dirs[:] = sorted((d for d in dirs if not d.casefold().endswith(('.pandl','.part','.incomplete'))),key=str.casefold)
+            dirs[:] = sorted((d for d in dirs
+                              if not d.casefold().endswith(('.pandl','.part','.incomplete'))
+                              and (not separate_roots or Path(current) / d not in separate_roots)), key=str.casefold)
             for filename in files:
                 check_cancelled(should_stop)
                 visited += 1
@@ -68,15 +70,52 @@ class LocalFilesystem:
     def directory_mark(self, folder):
         if any(p.casefold().endswith(('.pandl','.part','.incomplete')) for p in Path(folder).parts):
             raise ValueError('这是未完成的下载目录，请等待下载完成后再扫描。')
-        from .legacy_operations import dir_mark
-        mark = dir_mark(folder)
+        from .legacy_operations import dir_mark, StalePlan
+        try:
+            mark = dir_mark(folder)
+        except StalePlan as error:
+            raise ValueError('请选择文件夹，不要混入普通文件。') from error
         with os.scandir(folder):
             pass
         return mark
 
     def file_mark(self, path):
-        from .legacy_operations import file_mark
-        return file_mark(path)
+        from .legacy_operations import file_mark, StalePlan
+        try:
+            return file_mark(path)
+        except StalePlan as error:
+            raise ValueError('文件已变更或不再是普通文件。') from error
+
+    def content_digest(self, path, root, expected, *, sample, should_stop):
+        """Hash an already listed regular file. Local paths never come from UI text."""
+        import hashlib
+        import stat
+        check_cancelled(should_stop)
+        if not self.inside(path, root) or self.file_mark(path) != expected:
+            raise ValueError('文件已变化')
+        digest = hashlib.sha256()
+        with path.open('rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino, info.st_size) != (
+                    expected.device, expected.inode, expected.size):
+                raise ValueError('文件身份有变化')
+            if sample:
+                digest.update(stream.read(65536))
+                check_cancelled(should_stop)
+                stream.seek(-65536, os.SEEK_END)
+                digest.update(stream.read(65536))
+            else:
+                remaining = expected.size
+                while remaining:
+                    check_cancelled(should_stop)
+                    block = stream.read(min(1024 * 1024, remaining))
+                    if not block:
+                        raise ValueError('文件读取不完整')
+                    digest.update(block)
+                    remaining -= len(block)
+        if self.file_mark(path) != expected or not self.inside(path, root):
+            raise ValueError('文件已变化')
+        return digest.digest()
 
     def fingerprint(self, path):
         from dataclasses import asdict

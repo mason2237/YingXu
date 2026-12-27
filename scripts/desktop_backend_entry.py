@@ -9,6 +9,9 @@ from yingxu.desktop.streams import attach_inherited_streams
 
 def main():
     attach_inherited_streams()
+    if sys.argv[1:] == ['--portable-update']:
+        from yingxu.desktop.portable_update import main as update
+        return update()
     if '--pair-subtitles' in sys.argv:
         from yingxu.desktop.pairing import main as pair
         return pair()

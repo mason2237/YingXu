@@ -82,7 +82,7 @@ export class LocalAdapter extends EventTarget {
       }));
       return response;
     }
-    const field=Array.isArray(response?.rows)?'rows':Array.isArray(response?.items)?'items':null;
+    const field=Array.isArray(response?.rows)?'rows':Array.isArray(response?.items)?'items':action==='folder.list'?'entries':null;
     if(field&&response.nextOffset!=null) {
       const end=(params.offset||0)+(params.limit||20);let offset=response.nextOffset;
       while(offset<end) {
@@ -101,9 +101,13 @@ export class LocalAdapter extends EventTarget {
   }
   async load(command = 'restore') {
     await this.init();
-    if (command === 'choose') {
-      const response = await this.request('folder.choose');
-      if (response.cancelled) return {cancelled:true};
+    if (command === 'choose' || command === 'append') {
+      const params = command === 'append' ? {appendTo:this.state.summary.folderId} : {};
+      const response = await this.request('folder.choose',params);
+      if (response.cancelled || response.unchanged) {
+        if (response.unchanged) this.dispatchEvent(new Event('duplicatefolders'));
+        return {cancelled:true};
+      }
       await this.request('app.state');command = 'scan';
     }
     if (command === 'scan' || (command === 'restore' && this.state.summary.folderPending && !this.state.busy)) {

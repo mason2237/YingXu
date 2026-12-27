@@ -18,7 +18,7 @@ class Element {
 const elements={},get=id=>elements[id]??=new Element();
 const task={taskId:'one',phase:'searching',query:'Movie',provider:'zimuku',videoName:'Movie.mkv'};
 let verify,refresh;
-const searches=[];
+const searches=[],cues=[];
 const api={
   onChange:fn=>{refresh=fn;},onVerification:fn=>{verify=fn;},onNotice:noop,onAppearance:noop,appearance:async()=>({}),
   async request(action,params){
@@ -35,7 +35,7 @@ const api={
     document:{getElementById:get,documentElement:new Element(),createTextNode:text=>new Element(text),
       createDocumentFragment:()=>new Element(),querySelector:()=>new Element()},
     window:{addEventListener:noop},matchMedia:()=>({addEventListener:noop}),yingxuOnline:api,
-    icons:noop,iconNode:()=>new Element(),mountInteractions:noop,reveal:noop,revealRows:noop,
+    cue:key=>cues.push(key),icons:noop,iconNode:()=>new Element(),mountInteractions:noop,reveal:noop,revealRows:noop,
     perform:(_button,work)=>work(),el:(_tag,_style,text)=>new Element(text),SubtitleQuality:class{sync(){}}
   });
   const button=get('search'),highlighted=()=>button.hasAttribute('data-continue');
@@ -49,11 +49,15 @@ const api={
   assert.equal(highlighted(),true);assert.equal(button.disabled,false);assert.equal(button.textContent,'查找字幕');
   assert.match(get('notice').textContent,/再点一次「查找字幕」/);
   assert.equal(searches.length,0);
+  assert.deepEqual(cues,['review']);
   await button.onclick();
   assert.equal(searches.length,1);assert.equal(searches[0].query,'Movie');
+  assert.deepEqual(cues,['review','scan']);
   assert.equal(highlighted(),false);assert.equal(button.disabled,true);
   task.phase='awaiting_user';await refresh();signal('waiting',2);
   get('query').value='New movie';get('query').handlers.input();signal('ready',2);
   assert.equal(highlighted(),false);assert.equal(searches.length,1);
+  task.phase='candidates_ready';await refresh();await refresh();
+  assert.equal(cues.filter(x=>x==='ready').length,1);
   console.log('Manual resume button, refresh, stale prompts and click count passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

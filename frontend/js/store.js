@@ -18,6 +18,11 @@ export class WorkspaceStore extends EventTarget {
       await this.refresh(!this.cancelled);
     } catch (error) {
       if (error.code === 'CANCELLED') {this.cancelled = true;await this.refresh(true);}
+      else if (['choose','append'].includes(scenario) && !this.adapter.closed &&
+               this.summary.folderId && this.adapter.state?.summary?.folderId === this.summary.folderId) {
+        this.cancelled = true;
+        this.dispatchEvent(new CustomEvent('error',{detail:error.message}));
+      }
       else {this.summary = this.adapter.state?.summary || this.summary;this.error = error.message;this.view = {total:0,ids:[]};this.details = null;this.selectedId = null;}
     } finally {this.loading = false;this.changed(!this.cancelled);}
   }
@@ -49,7 +54,17 @@ export class WorkspaceStore extends EventTarget {
       }
     }
   }
-  async filter(patch) {if (this.busy) return; Object.assign(this.filters, patch); await this.refresh(true);}
+  async filter(patch) {
+    if (this.busy) return;
+    Object.assign(this.filters,patch);
+    const ticket = this.ticket + 1;
+    try {await this.refresh(true);if(ticket===this.ticket)this.filterFailed = false;}
+    catch (error) {
+      if (ticket!==this.ticket) return;
+      this.filterFailed = true;
+      throw error;
+    }
+  }
   async mutate(action, extra = {}) {
     if (this.busy) throw new Error('请等待当前任务结束。');
     if (!this.selectedId) throw new Error('请先选择一个视频。');

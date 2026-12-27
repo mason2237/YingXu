@@ -1,7 +1,9 @@
+import {mountDuplicates} from './duplicates.js';
+import {cue} from './feedback-cues.js';
 import {el,button,iconNode} from './icons.js';
 import {applyPrototypeMode} from './prototype-mode.js';
 import {prepareNeedsDialog, SubtitleNeedsPanel} from './subtitle-needs.js';
-import {perform} from './interaction.js';
+import {perform,revealRows} from './interaction.js';
 
 const $ = id => document.getElementById(id);
 const pageControls = prefix => {
@@ -18,10 +20,21 @@ export function prepareLocalWorkspace() {
   $('dataset-button').replaceChildren(iconNode('folder'),document.createTextNode('选择文件夹'));
   $('scan-button').replaceChildren(iconNode('refresh'),document.createTextNode('扫描文件'));
   const options = button('扫描选项','subtle-button',null,'settings');options.id = 'scan-options-button';$('scan-button').before(options);
+  const duplicates = button('查重','subtle-button',null,'copy');
+  duplicates.id='duplicates-button';duplicates.title='查找重复文件';duplicates.disabled=true;
+  duplicates.setAttribute('aria-label',duplicates.title);duplicates.setAttribute('aria-haspopup','dialog');
+  document.querySelector('.page-heading').append(duplicates);
   const online = button('在线字幕','secondary',null,'search');online.id = 'online-subtitles-button';online.title = '为未匹配的视频批量查找字幕，打开后确认搜索';online.disabled = true;
   document.querySelector('.page-heading').append(online);
   const inbox=button('下载暂存','subtle-button',null,'inbox');inbox.id='subtitle-inbox';document.querySelector('.page-heading').append(inbox);
-  const reveal = button('','icon-button',null,'folder');reveal.id = 'open-folder-button';reveal.setAttribute('aria-label','打开所选文件夹');reveal.disabled = true;$('dataset-button').before(reveal);
+  const reveal = button('','icon-button',null,'folder');
+  reveal.id = 'open-folder-button';reveal.disabled = true;
+  const add = button('添加','subtle-button',null,'plus');
+  add.id = 'add-folders-button';add.hidden = true;
+  add.setAttribute('aria-label','添加文件夹');add.setAttribute('aria-haspopup','dialog');
+  add.title = '追加其他位置的文件夹并重新扫描  Ctrl+Shift+O';
+  $('dataset-button').title = '重新选择文件夹，按住 Ctrl 或 Shift 可多选';
+  $('dataset-button').before(reveal,add);
   document.querySelector('.footer-mode').textContent = '预览确认后才会整理字幕';
   const warnings = el('details','scan-notice');warnings.id = 'scan-warnings';warnings.hidden = true;
   const messages = el('ul');messages.id = 'scan-warning-items';warnings.append(el('summary'),messages);document.querySelector('.collection').prepend(warnings);
@@ -66,6 +79,7 @@ export function prepareLocalWorkspace() {
 export class LocalWorkspace {
   constructor({adapter,store,dialogs,feedback,load,toast,update,inspectRow}) {
     Object.assign(this,{adapter,store,dialogs,feedback,load,toast,update,inspectRow});this.lastJob = null;
+    mountDuplicates({adapter,store,dialogs,toast});
     this.needs=new SubtitleNeedsPanel({adapter,store,dialogs,load,toast,inspectRow});
     adapter.readOptions = () => ({recursive:$('recursive-setting').checked,move:$('move-setting').checked});
     const bind=(id,task)=>$(id).addEventListener('click',e=>perform(e.currentTarget,task).catch(error=>toast(error.message,{tone:'error'})));
@@ -74,7 +88,11 @@ export class LocalWorkspace {
     bind('recovery-open',()=>dialogs.history(true));
     $('scan-options-button').addEventListener('click',() => dialogs.open('scan-options'));
     $('scan-options-start').addEventListener('click',async () => {await dialogs.modals['scan-options'].close();load('scan').catch(error => toast(error.message,{tone:'error'}));});
-    bind('open-folder-button',() => adapter.request('file.reveal',{fileId:store.summary.folderId}));
+    bind('open-folder-button',() => this.openFolders());
+    bind('add-folders-button',() => load('append'));
+    bind('keep-folders',() => this.keepFolders());
+    $('folder-list').addEventListener('change',() => this.syncFolderList());
+    adapter.addEventListener('duplicatefolders',() => toast('所选文件夹已在列表中，保留当前审阅。'));
     $('stop-task').addEventListener('click',async () => {
       const job = adapter.state?.job;if (!job) return;$('stop-task').disabled = true;
       try {await adapter.request(job.kind === 'scan' ? 'scan.cancel' : 'job.stop',{jobId:job.jobId});}
@@ -96,8 +114,11 @@ export class LocalWorkspace {
     adapter.addEventListener('error',event => toast(event.detail,{tone:'error'}));
     adapter.addEventListener('backend',event => {
       const {job,busy} = event.detail;
-      if (busy && job?.status === 'running' && !(job.kind==='cache_cleanup'&&$('cache-panel')?.open)) {
-        if (job.jobId !== this.lastJob) {feedback.startLoading();this.lastJob = job.jobId;}
+      if (busy && job?.status === 'running' && job.kind!=='duplicates' && !(job.kind==='cache_cleanup'&&$('cache-panel')?.open)) {
+        if (job.jobId !== this.lastJob) {
+          feedback.startLoading(job.kind);this.lastJob = job.jobId;
+          if(job.kind==='scan')cue('scan',document.querySelector('.loading-symbol'));
+        }
         feedback.setLoading(job);feedback.workflow(job.kind === 'scan' ? 1 : job.kind === 'apply' ? 3 : 2);
       } else if (!store.loading) feedback.endLoading();
       if(job?.kind==='match_download'&&!busy&&job.status!=='running'&&this.lastMatch!==job.jobId){
@@ -111,7 +132,7 @@ export class LocalWorkspace {
           load('restore').then(async () => {
             const result=job.result?.jobResult?await adapter.jobResult(job.jobId):job.result;
             if(result.rowId)await store.select(result.rowId);
-            toast(`已导入 ${result.imported} 份下载 · ${result.assigned} 个匹配待确认；多个候选请人工选择`,{tone:'success'});
+            toast(`已导入 ${result.imported} 份下载 · ${result.assigned} 个匹配待确认；多个候选请人工选择`,{tone:'success',cue:'import'});
           }).catch(error => toast(error.message,{tone:'error'}));
         } else toast(job.message,{tone:'error'});
       }
@@ -120,9 +141,48 @@ export class LocalWorkspace {
     window.addEventListener('keydown',event => {
       if(document.body.dataset.page==='downloads')return;
       if (event.isComposing || document.querySelector('dialog[open]')) return;
-      if (event.ctrlKey && event.key.toLowerCase() === 'o') {event.preventDefault();if (!store.busy) load('choose');}
+      if (event.ctrlKey && event.key.toLowerCase() === 'o') {event.preventDefault();if (!store.busy) load(event.shiftKey && store.summary.folderId ? 'append' : 'choose');}
       if (event.key === 'F5') {event.preventDefault();if (!store.busy && store.summary.folderId) load('scan');}
     });
+  }
+  async openFolders() {
+    const {folderId,folderCount}=this.store.summary;
+    if (folderCount < 2) return this.adapter.request('file.reveal',{fileId:folderId});
+    const {entries}=await this.adapter.request('folder.list',{folderId,limit:128});
+    if (this.store.summary.folderId!==folderId || entries.length!==folderCount) return;
+    this.listSelection=folderId;
+    const list=$('folder-list');
+    list.replaceChildren(...entries.map(({fileId,displayPath},index)=>{
+      const row=el('div','folder-entry'),label=el('label'),keep=el('input');
+      keep.type='checkbox';keep.checked=true;keep.value=fileId;
+      const path=el('span','folder-entry-path',displayPath);
+      path.setAttribute('translate','no');path.title=displayPath;
+      const number=el('span','folder-number',String(index+1).padStart(2,'0'));
+      label.append(keep,number,path);
+      const show=button('','icon-button',null,'folder');
+      show.title='打开所选文件夹';show.setAttribute('aria-label',show.title);
+      show.addEventListener('click',()=>perform(show,()=>this.adapter.request('file.reveal',{fileId}))
+        .catch(error=>this.toast(error.message,{tone:'error'})));
+      row.append(label,show);
+      return row;
+    }));
+    this.syncFolderList();
+    this.dialogs.open('folders',$('open-folder-button'));
+    list.scrollTop=0;
+    revealRows(list,'.folder-entry');
+  }
+  syncFolderList() {
+    const inputs=$('folder-list').querySelectorAll('input');
+    const count=$('folder-list').querySelectorAll('input:checked').length;
+    $('kept-folders').textContent='已选 '+count+' / '+inputs.length;
+    $('keep-folders').disabled=!count || count===inputs.length || this.store.busy;
+  }
+  async keepFolders() {
+    const folderIds=Array.from($('folder-list').querySelectorAll('input:checked'),input=>input.value);
+    if(!folderIds.length || this.store.busy) return;
+    await this.adapter.request('folder.keep',{folderId:this.listSelection,folderIds});
+    await this.dialogs.modals.folders.close();
+    await this.load('scan');
   }
   restoreOptions() {const summary = this.adapter.state?.summary, options = summary?.options;if (options) {$('recursive-setting').checked = options.recursive;$('move-setting').checked = options.move;}if (summary?.embeddedOptions) {$('embedded-enabled').checked = summary.embeddedOptions.enabled;$('embedded-language').value = summary.embeddedOptions.language;}}
   async showMatch(job){
@@ -138,7 +198,7 @@ export class LocalWorkspace {
     if(result.choose)await this.dialogs.candidates(result.artifactId);
     else{
       $('inspector-actions').querySelector('button')?.focus({preventScroll:true});
-      this.toast('已选中下载的字幕，请核对后预览。',{tone:'success'});
+      this.toast('已选中下载的字幕，请核对后预览。',{tone:'success',cue:'match'});
     }
   }
   async openSubtitles(rowId) {
@@ -157,10 +217,22 @@ export class LocalWorkspace {
     const pending=adapter.state?.recoveryPending||0;$('recovery-notice').hidden=!pending;
     $('recovery-notice-text').textContent=`有 ${pending} 个文件任务待核对；不会自动继续。`;$('recovery-open').disabled=store.busy;
     $('scan-options-button').disabled = store.busy;$('scan-options-start').disabled = store.busy || !store.summary.folderId;
-    $('open-folder-button').disabled = store.busy || !store.summary.folderId;
+    const reveal=$('open-folder-button'), multiple=store.summary.folderCount>1;
+    reveal.disabled = store.busy || !store.summary.folderId;
+    if(reveal.dataset.multiple!==String(multiple)){
+      reveal.dataset.multiple=String(multiple);
+      reveal.title=multiple?'管理文件夹':'打开所选文件夹';
+      reveal.setAttribute('aria-label',reveal.title);
+      if(multiple)reveal.setAttribute('aria-haspopup','dialog');else reveal.removeAttribute('aria-haspopup');
+      reveal.replaceChildren(iconNode(multiple?'checklist':'folder'));
+      if(multiple)reveal.append(el('span','manage-label','管理'));
+    }
+    $('add-folders-button').hidden=!store.summary.folderId;
+    $('add-folders-button').disabled=store.busy || store.summary.folderCount>=128;
+    $('duplicates-button').disabled = store.busy || !store.summary.scanId;
     $('online-subtitles-button').disabled = store.busy || this.openingSubtitles || !store.summary.scanId;
     $('subtitle-needs-button').disabled=store.busy||!store.summary.scanId;
-    const stopping = adapter.state?.busy && job?.status === 'running' && ['scan','apply','undo','reconcile','recovery','undo_preview','needs'].includes(job.kind);
+    const stopping = adapter.state?.busy && job?.status === 'running' && ['scan','apply','undo','reconcile','recovery','undo_preview','needs','duplicates'].includes(job.kind);
     $('stop-task').hidden = !stopping;$('stop-task').disabled = Boolean(job?.stopRequested);
     $('stop-task').lastChild.textContent = job?.stopRequested ? '正在停止…' : job?.kind === 'apply' ? '停止整理' : job?.kind==='undo'?'停止撤销':job?.kind==='scan'?'取消扫描':'取消核对';
     $('history-button').disabled = store.busy;

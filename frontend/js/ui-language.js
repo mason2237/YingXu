@@ -4,7 +4,7 @@ import {iconNode} from './components/icons.js';
 // Match complete UI captions and known templates. User input and provider pages
 // are outside this layer. Values used by filters and IPC remain unchanged.
 const countLabels=new Map([
-  ['个视频',['video','videos']],['份字幕',['subtitle','subtitles']],['份关联字幕',['linked subtitle','linked subtitles']],
+  ['个文件夹',['folder','folders']],['个视频',['video','videos']],['份字幕',['subtitle','subtitles']],['份关联字幕',['linked subtitle','linked subtitles']],
   ['项待确认',['to review','to review']],['项冲突',['conflict','conflicts']],['份已下载字幕',['downloaded subtitle','downloaded subtitles']],
   ['项',['item','items']],['个内嵌已满足',['embedded match','embedded matches']],['个视频内嵌字幕已满足',['embedded match','embedded matches']],
   ['个下载任务',['download','downloads']],['个文件',['file','files']],['个隐藏项',['hidden item','hidden items']],
@@ -19,6 +19,10 @@ function caption(s){
   if(Object.hasOwn(messages,s))return messages[s];
   if(!/[\u3400-\u9fff]/.test(s))return s;
   let m;
+  if((m=s.match(/^上次检查 (.+)$/)))return 'Checked '+m[1];
+  if((m=s.match(/^(\d+) 组重复文件$/)))return m[1]+(m[1]==='1'?' duplicate group':' duplicate groups');
+  if((m=s.match(/^已检查 (\d+) 个$/)))return m[1]+' checked';
+  if((m=s.match(/^跳过 (\d+) 个$/)))return m[1]+' skipped';
   if(s.startsWith('Electron HDR：'))return 'Electron HDR: '+caption(s.slice('Electron HDR：'.length));
   if((m=s.match(/^(视频名称|匹配度)，(.+)$/)))return caption(m[1])+'. '+caption(m[2]);
   if((m=s.match(/^移除(.+)字幕关联$/)))return 'Unlink '+caption(m[1])+' subtitles';

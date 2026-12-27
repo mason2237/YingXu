@@ -55,6 +55,7 @@ function runWorker(config,input){
   });
 }
 
+const validVolume=value=>Number.isInteger(value)&&value>=0&&value<=100;
 class SubtitleFlow{
   constructor(owner,{safeStorage,checked,kind}){
     this.owner=owner;this.safeStorage=safeStorage;this.checked=checked;this.kind=kind;
@@ -62,7 +63,10 @@ class SubtitleFlow{
     this.running=new Map();this.held=new Map();this.watches=new Map();this.closing=false;
     const prefs=owner.state.subtitlePrefs;
     this.prefs={enabled:prefs?.enabled!==false,language:languages.has(prefs?.language)?prefs.language:'bilingual',
-      sounds:prefs?.sounds!==false,autoScan:prefs?.autoScan===true};
+      sounds:prefs?.sounds!==false,autoScan:prefs?.autoScan===true,
+      soundPack:['wood','crystal'].includes(prefs?.soundPack)?prefs.soundPack:'classic',
+      soundMode:prefs?.soundMode==='essential'?'essential':'full',
+      soundVolume:validVolume(prefs?.soundVolume)?prefs.soundVolume:50};
     this.sequence=0;
     for(const b of owner.state.batches||[]){
       const f=b.subtitles;if(!f)continue;
@@ -73,7 +77,13 @@ class SubtitleFlow{
     }
   }
   preferences(p){
-    guard(Object.keys(p).every(k=>k==='language'?languages.has(p[k]):['enabled','sounds','autoScan'].includes(k)&&typeof p[k]==='boolean'));
+    guard(p&&typeof p==='object'&&!Array.isArray(p)&&Object.entries(p).every(([key,value])=>{
+      if(key==='language')return languages.has(value);
+      if(key==='soundPack')return ['classic','wood','crystal'].includes(value);
+      if(key==='soundMode')return value==='full'||value==='essential';
+      if(key==='soundVolume')return validVolume(value);
+      return ['enabled','sounds','autoScan'].includes(key)&&typeof value==='boolean';
+    }));
     const next={...this.prefs,...p};
     this.owner.state.subtitlePrefs=next;
     try{this.owner.save()}catch(e){this.owner.state.subtitlePrefs=this.prefs;throw e}
@@ -121,12 +131,16 @@ class SubtitleFlow{
   }
   info(b){
     const f=b.subtitles;if(!f)return null;
-    const count=s=>f.rows.filter(row=>s.includes(row.state)).length;
-    const matched=count(['matched']),pending=count(['pending']),failed=count(['failed']);
-    const first=f.rows.find(row=>unresolved.has(row.state))||f.rows[0];
+    let matched=0,pending=0,failed=0,undoable=0,first;
+    for(const row of f.rows){
+      if(row.state==='matched'){matched++;if(row.result?.created)undoable++;}
+      else if(row.state==='pending'){pending++;first??=row;}
+      else if(row.state==='failed'){failed++;first??=row;}
+    }
+    first??=f.rows[0];
     return {stage:f.stage,note:f.note||'',language:f.language,revision:f.revision,attempt:f.attempt,
       total:f.videos.length,matched,pending,failed,review:['pending','failed'].includes(f.stage)?pending+failed||1:0,
-      undoable:f.rows.filter(r=>r.result?.created&&r.state==='matched').length,
+      undoable,
       sample:first?{identity:first.identity,version:first.version,why:first.why,subtitle:first.result?.name}:null,
       active:activeStages.has(f.stage),round:f.round};
   }
@@ -144,10 +158,13 @@ class SubtitleFlow{
     const f=b.subtitles;f.stage=stage;f.note=note;f.revision++;
     this.owner.save();this.owner.send('subtitles');
   }
-  reconcile(){
+  reconcile(groups){
     if(this.closing||this.owner.adding||this.owner.invalid)return;
-    for(const b of this.owner.state.batches)if(b.subtitles?.stage==='waiting'&&!this.running.has(b.id)
-        &&this.owner.view(b).state==='completed')this.start(b,{});
+    for(const b of this.owner.state.batches){
+      if(b.subtitles?.stage!=='waiting'||this.running.has(b.id))continue;
+      if(groups===undefined)groups=this.owner.groupTasks?.()??null;
+      if(this.owner.view(b,groups?.get(b)).state==='completed')this.start(b,{});
+    }
   }
   check(run){
     if(run.stop||this.closing)throw Object.assign(Error('已取消字幕处理'),{cancelled:true});

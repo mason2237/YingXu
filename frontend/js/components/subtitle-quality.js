@@ -20,7 +20,7 @@ export function validateQualityReport(report){
 }
 
 export class SubtitleQuality {
-  constructor(request){this.request=request;this.states=new Map();this.views=new Set();}
+  constructor(request,feedback=()=>{}){this.request=request;this.feedback=feedback;this.states=new Map();this.views=new Set();}
   mount(host,source){
     const key=JSON.stringify(source);
     if(!this.states.has(key))this.states.set(key,{source,encoding:'auto',maxCps:40,loading:false,error:'',ticket:0});
@@ -40,7 +40,13 @@ export class SubtitleQuality {
       state.report=report;state.page=null;state.history=[];
       await this.page(key,0,false);
     }catch(error){if(state.ticket===ticket)state.error=error.message;}
-    finally{if(state.ticket===ticket){state.loading=false;this.notify(key);}}
+    finally{
+      if(state.ticket===ticket && this.states.get(key)===state){
+        state.loading=false;this.notify(key);
+        const view=[...this.views].find(v=>v.key===key&&v.host.isConnected);
+        if(view)this.feedback(state.error?'error':state.report?.status==='clean'?'ready':'review');
+      }
+    }
   }
   async page(key,offset,push=true,section='issues'){
     const state=this.states.get(key);if(!state?.report)return;

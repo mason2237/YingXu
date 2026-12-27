@@ -12,13 +12,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.1/YingXu-1.1.1-windows-x64.zip"><strong>下载 Windows 版 / Download for Windows · 1.1.1</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.1.1">更新说明</a>
+  <a href="https://github.com/mason2237/YingXu/releases/download/v1.2.1/YingXu-1.2.1-windows-x64.zip"><strong>下载 Windows 版 / Download for Windows · 1.2.1</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.2.1">更新说明</a>
   &nbsp; · &nbsp; <a href="docs/DOWNLOAD_CENTER.zh-CN.md">下载与配对指南</a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.1.1/YingXu-1.1.1-SHA256.txt">SHA-256</a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.2.1/YingXu-1.2.1-SHA256.txt">SHA-256</a>
 </p>
 
 <p align="center">Windows 11 x64 · 简体中文 / English · 免安装 · 完整解压后双击 <code>YingXu.exe</code></p>
+
+> **1.2.1 新功能**　按住 Ctrl 或 Shift 一次选好多个文件夹，也可以把它们一起拖进工作台。不同目录独立配对。点「查重」可跨目录比对字幕和视频，查看结果不会改动文件。点「预览变更」后，核对框就在「确认整理」旁边。
+>
+> **软件更新**　首次升级请先退出旧版，把 ZIP 完整解压到新文件夹。从 1.2.1 起，右上角「更新」默认每天检查一次正式版。后台下载可选，安装前会请你确认重启，并保留旧版备份。[查看更新、主题与音效设置](docs/FEEDBACK_1.2.zh-CN.md)
 
 映序是 Windows 上的视频下载与字幕管理器。你可以在 **下载中心** 添加网盘分享、磁力链接或种子文件，也可以把已有的视频文件夹拖进 **字幕工作台**，一次看清哪些字幕已匹配、哪些还要找。
 
@@ -84,12 +88,13 @@ YingXu is a Windows video downloader and subtitle manager. Open a cloud share, m
 
 - 「下载中心」右上角的 **保存到** 会记住新任务的默认目录。更改目录不会移动已有任务。自动扫描、语言偏好和 BT 设置在重启后保留。
 - 右上角的 **缓存** 可以打开缓存目录，或按类别清理可回收文件。正在下载、审阅或撤销所需的文件会保留。
-- 在 **外观与动效** 里切换浅色、深色或跟随系统，也能减少动效、关闭提示音。界面音效默认开启，只在必要确认、整批完成或关键失败时提示。
+- 在 **外观与动效** 里切换主题、减少动态或关闭提示音。1.2.1 的 **音效** 页有映序、木语、琉璃三套音效，每套可逐项试听 20 种声音，单独调节音量，或切换成 **仅重要提示**。
 
 | 快捷键 | 操作 |
 | --- | --- |
 | `Ctrl + 1` / `Ctrl + 2` | 切换字幕工作台和下载中心 |
 | `Ctrl + O` / `Ctrl + F` | 在工作台选择文件夹或搜索 |
+| `Ctrl + Shift + O` | 追加其他位置的文件夹并重新扫描（1.2.1） |
 | `Ctrl + Enter` | 预览整理变更 |
 | `Ctrl + Shift + Delete` | 打开缓存管理 |
 
@@ -97,13 +102,13 @@ YingXu is a Windows video downloader and subtitle manager. Open a cloud share, m
 
 ## 在线字幕
 
-- **1.1.1 修复了字幕库验证后仍停在首页的问题。** 在右侧完成验证，等 **查找字幕** 变绿后再点一次，即可进入搜索结果页。**取消查找** 已移到下方提示行。
+- **字幕库验证后继续搜索** 在右侧完成验证，等 **查找字幕** 变绿后再点一次，即可进入搜索结果页。**取消查找** 已移到下方提示行。
 - 在线下载和手动导入支持单份 **256 MiB** 的 SUP 图形字幕。文字字幕单份上限为 8 MiB，每批源文件和解压后字幕各最多 512 MiB。SUP 可以匹配到视频，画面和时间轴请在播放器中核对。
 - 旧版已下载完整、解压时被大小限制拦下的字幕，可以在 **下载暂存** 点 **重新检查缓存**，无需再次下载。
 
 ## 使用前请留意
 
-- **升级**　先退出旧版，解压到新文件夹。1.1.1 沿用 1.1.0、1.0.0、0.13.0-rc.5 和 rc.6 的配置、暂存字幕与审阅草稿。请保留旧版和数据备份。
+- **升级**　先退出旧版，解压到新文件夹。1.2.1 沿用 1.2.0、1.1.1、1.1.0、1.0.0、0.13.0-rc.5 和 rc.6 的配置、暂存字幕与审阅草稿。请保留旧版和数据备份。
 - **隐私与网络**　本地整理在电脑上完成。在线查找会向所选网站发送搜索词。BT 节点可能看到你的公网 IP，补充公共 Tracker 和上传文件分块默认关闭。请仅下载有权使用的内容。
 - **适用范围**　匹配结果不能保证每句台词都与画面同步。当前 Windows 包未签名。截图使用虚构剧集和示例路径，下载流程使用本地测试源验证，未实测真实网盘扫码与公网下载。[查看验证记录](docs/RELEASE_VALIDATION.md)
 

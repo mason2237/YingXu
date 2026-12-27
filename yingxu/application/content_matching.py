@@ -22,7 +22,8 @@ class ContentMatching:
 
     def dispatch(self,params):
         ws=self.workspace;data=ws.require_review(params);index=data.index(params['rowId']);reference=data.subtitle_ids.get(params['referenceId'])
-        if reference is None:raise ProtocolError('NOT_FOUND','请主动选择当前工作区的可信参考字幕。')
+        if reference is None or data.review.scope(reference) not in (None, data.review.scope(data.review.rows[index].video)):
+            raise ProtocolError('NOT_FOUND','请主动选择当前工作区的可信参考字幕。')
         session=ws.session_id
         # At most seven bounded subtitle reads: reference + six name-ranked candidates.
         def work(worker):

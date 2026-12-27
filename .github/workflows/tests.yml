@@ -22,6 +22,11 @@ jobs:
       - run: python -S scripts/check_platform_tests.py --suite portable
       - run: node tests/frontend/online.cjs
       - run: node tests/frontend/visibility.cjs
+      - run: node tests/frontend/folder_selection.cjs
+      - run: node tests/frontend/interface_sounds.cjs
+      - run: node tests/frontend/online_verification.cjs
+      - run: node tests/transfer/queue.cjs
+      - run: python -S scripts/make_interface_sounds.py --check
       - run: node tests/frontend/review_details.cjs
       - uses: actions/upload-artifact@v4
         if: always()

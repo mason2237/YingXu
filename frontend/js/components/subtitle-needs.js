@@ -1,4 +1,5 @@
 import {el,button} from './icons.js';
+import {cue} from './feedback-cues.js';
 import {perform,revealRows} from './interaction.js';
 
 const $=id=>document.getElementById(id);
@@ -38,7 +39,7 @@ export class SubtitleNeedsPanel {
       $('needs-status').textContent='需求已更改。保存后会保留关联，并撤回之前的匹配确认。';
       this.controls();
     });
-    bind('subtitle-needs-button',()=>this.open());bind('needs-save',()=>this.save());bind('needs-check',()=>this.check());
+    bind('subtitle-needs-button',()=>this.open());bind('needs-save',async()=>{await this.save();cue('save',$('needs-save'));});bind('needs-check',()=>this.check());
     bind('needs-previous',()=>this.page(Math.max(0,this.offset-20)));bind('needs-next',()=>this.page(this.offset+20));
     bind('needs-search',async()=>{
       await this.adapter.request('subtitle.open',{...this.context,needsId:this.report.needsId});
@@ -94,6 +95,7 @@ export class SubtitleNeedsPanel {
     await this.save();$('needs-status').textContent='正在检查本地字幕…';
     const report=await this.adapter.request('requirements.check',this.context);
     await this.page(0,report.needsId);
+    if($('needs-dialog').open)cue(this.report?.missingVideos?'review':'ready');
   }
   async page(offset,needsId=this.report.needsId) {
     const page=await this.adapter.request('requirements.query',{...this.context,needsId,offset,limit:20});
@@ -109,7 +111,7 @@ export class SubtitleNeedsPanel {
         stage.addEventListener('click',()=>this.run(async()=>{
           await this.adapter.request('requirements.stage',{...this.context,needsId:this.report.needsId,offerId:offer.offerId,acknowledged:ack.checked});
           await this.dialogs.modals.needs.close();await this.load('restore');await this.inspectRow(row.rowId);
-          this.report=null;this.toast('升级候选已加入审阅，原文件已保留；核对后重新预览并确认整理');
+          this.report=null;cue('match');this.toast('升级候选已加入审阅，原文件已保留；核对后重新预览并确认整理');
         },stage));proposal.append(label,stage);card.append(proposal);
       }
       fragment.append(card);

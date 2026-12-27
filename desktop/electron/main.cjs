@@ -16,10 +16,15 @@ const wireVersion=2;
 const defaultProfile=app.isPackaged?path.join(process.env.LOCALAPPDATA||app.getPath('appData'),'YingXu','SubtitlePreview-rc5'):path.join(ROOT,'work/electron-profile-rc5');
 const profile=path.resolve(argument('profile')||defaultProfile);
 const diagnostics=process.argv.includes('--diagnostics');
-const fixture=diagnostics?argument('test-folder'):null;
+const {folderFrames}=require('./folder-selection.cjs');
+const fixtures=diagnostics?process.argv.filter(item=>item.startsWith('--test-folder=')).map(item=>path.resolve(item.slice(14))):[];
+// Isolated automated checks must not steal focus or change the user's profile.
+const backgroundTest=diagnostics && fixtures.length && argument('profile') &&
+  process.argv.includes('--test-background') && process.argv.includes('--mute-audio');
 const effectProfile=argument('effects')==='moderate'?'moderate':'full';
 const defaults={theme:'system',uiLanguage:'zh-CN',glassEnabled:true,strength:'enhanced',particlesEnabled:true,
-  reducedMotion:false,mistEnabled:true,lighting:'enhanced',nativeHdr:true};
+  reducedMotion:false,mistEnabled:true,lighting:'enhanced',nativeHdr:true,
+  accent:'#4169ed',frost:52,glow:60,effectsMode:'auto'};
 fs.mkdirSync(profile,{recursive:true});
 app.setPath('userData',profile);
 app.setPath('sessionData',path.join(profile,'chromium'));
@@ -44,7 +49,10 @@ function validatePatch(patch) {
   if(!patch||Array.isArray(patch)||typeof patch!=='object'||!Object.keys(patch).length||JSON.stringify(patch).length>2048)throw Error('INVALID_APPEARANCE');
   for(const [key,value] of Object.entries(patch)) {
     if(!Object.hasOwn(defaults,key))throw Error('INVALID_APPEARANCE');
-    const valid=key==='uiLanguage'?['zh-CN','en'].includes(value):key==='theme'?['system','light','dark'].includes(value):key==='strength'?['standard','enhanced'].includes(value):key==='lighting'?['off','soft','enhanced'].includes(value):typeof value==='boolean';
+    const valid=key==='accent'?typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value):
+      key==='frost'||key==='glow'?Number.isInteger(value)&&value>=0&&value<=100:
+      key==='effectsMode'?['auto','full','light'].includes(value):
+      key==='uiLanguage'?['zh-CN','en'].includes(value):key==='theme'?['system','light','dark'].includes(value):key==='strength'?['standard','enhanced'].includes(value):key==='lighting'?['off','soft','enhanced'].includes(value):typeof value==='boolean';
     if(!valid)throw Error('INVALID_APPEARANCE');
   }
   return patch;
@@ -79,28 +87,70 @@ function requestBackend(action,params={}) {
 function trusted(event) {
   if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame.origin!=='yingxu://app')throw Error('UNTRUSTED_FRAME');
 }
-function expose(name,handler){ipcMain.handle(name,(event,...args)=>{trusted(event);return handler(...args);});}
+function expose(name,handler){ipcMain.handle(name,(event,...args)=>{
+  trusted(event);
+  if(updates.locked&&['yingxu:request','yingxu:drop','yingxu:transfer','yingxu:torrent-drop'].includes(name))
+    throw Error('UPDATE_IN_PROGRESS');
+  return handler(...args);
+});}
 expose('yingxu:request',async raw=>{
   if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>8192)throw Error('INVALID_REQUEST');
   await backendReady;
   const frame=JSON.parse(raw);if(frame.v!==2||Object.hasOwn(frame,'type'))throw Error('INVALID_REQUEST');write({...frame,type:'request'});
 });
-expose('yingxu:drop',async folder=>{
-  if(typeof folder!=='string'||!folder||folder.length>32768)throw Error('DROP_UNAVAILABLE');
-  await backendReady;write({type:'folder.drop',path:folder});return {accepted:true};
+function sendFolders(frame, paths) {
+  const frames = folderFrames(frame, paths);
+  const size = frames.reduce((n, f) => n + Buffer.byteLength(JSON.stringify(f)) + 12, 0);
+  if (!backend || backend.stdin.writableLength + size > 262144) throw Error('BACKEND_BUSY');
+  frames.forEach(write);
+}
+expose('yingxu:drop',async paths=>{
+  await backendReady;
+  sendFolders({type:'folder.drop'}, Array.isArray(paths) ? paths : [paths]);
+  return {accepted:true};
 });
 const {TransferCenter,clean}=require('./transfer-center.cjs');
 const ui=(zh,en)=>preferences.uiLanguage==='en'?en:zh;
 const transfers=new TransferCenter({ui,exe:path.join(ROOT,app.isPackaged?'tools':'work/tools','pan-engine.exe'),
   profile,defaultDir:path.join(app.getPath('downloads'),'映序自动字幕预览'),dialog,shell,safeStorage,parent:()=>win,
-  send:type=>send('yingxu:transfer-event',type),request:requestBackend,write});
+  send:type=>{
+    if(type==='progress'&&(!win||win.isDestroyed()||win.isMinimized()||!win.isVisible()))return;
+    send('yingxu:transfer-event',type);
+  },request:requestBackend,write});
 async function transferReply(run){
   try{return {ok:true,data:await run()};}catch(error){return {ok:false,message:clean(error.message)};}
 }
+const {SoftwareUpdates}=require('./software-updates.cjs');
+const {updateLoaded}=require('./update-handoff.cjs');
+const currentVersion=require('./package.json').version;
+async function updateIdle(){
+  try{
+    if(closed||quitting||!serviceSession||online?.window&&!online.window.isDestroyed())return false;
+    const active=()=>transfers.creatingId||transfers.flow.running.size||transfers.flow.held.size||
+      [...transfers.tasks.values()].some(t=>['queued','running'].includes(t.status));
+    if(active())return false;
+    const state=await requestBackend('app.state');
+    return state?.busy===false&&!active()&&!quitting;
+  }catch{return false;}
+}
+const updates=new SoftwareUpdates({profile,root:ROOT,current:currentVersion,packaged:app.isPackaged,
+  send:state=>send('yingxu:update-status',state),open:url=>shell.openExternal(url),
+  idle:updateIdle,quit:()=>app.quit(),background:!diagnostics,
+  testFolder:backgroundTest?fixtures[0]:null});
+expose('yingxu:updates',(op,value)=>updates.action(op,value));
 expose('yingxu:transfer',(op,p)=>transferReply(()=>transfers.handle(op,p)));
-expose('yingxu:cues',async()=>Object.fromEntries(await Promise.all(
-  ['confirm','finish','error'].map(async key=>[key,new Uint8Array(
-    await fs.promises.readFile(path.join(FRONTEND,'assets','sounds',key+'.wav')))]))));
+// Fixed file names only. A missing or damaged clip must not mute the others.
+const cueNames=['navigate','select','enable','disable','open','close','scan','ready','enqueue','pause',
+  'resume','import','match','preview','save','undo','confirm','review','finish','error'];
+expose('yingxu:cues',async(pack='classic')=>{
+  if(!['classic','wood','crystal'].includes(pack))throw Error('INVALID_SOUND_PACK');
+  const folder=pack==='classic'?'':pack;
+  const tracks=await Promise.allSettled(cueNames.map(async key=>{
+    const bytes=await fs.promises.readFile(path.join(FRONTEND,'assets','sounds',folder,key+'.wav'));
+    return [key,new Uint8Array(bytes)];
+  }));
+  return Object.fromEntries(tracks.filter(t=>t.status==='fulfilled').map(t=>t.value));
+});
 expose('yingxu:torrent-drop',file=>transferReply(()=>transfers.local(file)));
 expose('yingxu:appearance:get',()=>appearanceState());
 expose('yingxu:review:focus',()=>{
@@ -128,8 +178,21 @@ async function native(frame) {
       const result=await dialog.showOpenDialog(win,{title:ui('选择你信任的本机 FFmpeg（将核对并运行所选工具）','Choose a trusted local FFmpeg executable to verify and run'),filters:[{name:'FFmpeg',extensions:['exe']}],properties:['openFile']});
       reply.cancelled=result.canceled;if(!result.canceled)reply.path=result.filePaths[0];
     } else if(frame.action==='folder.choose') {
-      const result=fixture?{canceled:false,filePaths:[path.resolve(fixture)]}:await dialog.showOpenDialog(win,{title:ui('选择视频和字幕目录','Choose a video and subtitle folder'),properties:['openDirectory']});
-      reply.cancelled=result.canceled;if(!result.canceled)reply.path=result.filePaths[0];
+      const buttonLabel=frame.append?ui('添加文件夹','Add folders'):ui('选择文件夹','Select folders');
+      // Windows can interpret Enter on highlighted rows as a request to open
+      // a folder. Point to the actual confirmation button while it is visible.
+      const title=process.platform==='win32'
+        ? ui('按住 Ctrl 或 Shift 多选，点「'+buttonLabel+'」确认','Ctrl or Shift to select several, then click “'+buttonLabel+'”')
+        : frame.append?ui('添加文件夹（可多选）','Add folders'):ui('选择视频和字幕文件夹（可多选）','Choose video and subtitle folders');
+      const result=fixtures.length?{canceled:false,filePaths:fixtures}:await dialog.showOpenDialog(win,{
+        title, buttonLabel,
+        properties:['openDirectory','multiSelections']
+      });
+      reply.cancelled=result.canceled || !result.filePaths.length;
+      if (!reply.cancelled && !closed) {
+        try { sendFolders(reply,result.filePaths); return; }
+        catch (error) { reply.error=error.message; }
+      }
     } else if(frame.action==='result.export') {
       const result=await dialog.showSaveDialog(win,{title:ui('导出整理记录','Export history'),defaultPath:ui('映序整理记录.json','YingXu-history.json'),
         filters:[{name:ui('JSON 记录','JSON history'),extensions:['json']}],properties:['showOverwriteConfirmation']});
@@ -165,7 +228,7 @@ app.whenReady().then(async()=>{
   if(diagnostics)process.stdout.write(JSON.stringify({type:'backend',pid:backend.pid})+'\n');
   backend.stderr.on('data',block=>process.stderr.write(block));
   backend.stdin.on('error',()=>{});
-  {const {OnlineWindow}=require('./online.cjs');online=new OnlineWindow({request:requestBackend,write,appearance:appearanceState,setLanguage:uiLanguage=>updateAppearance({uiLanguage}),icon:ICON,incoming:path.join(profile,'python/subtitles/.incoming'),diagnostics});}
+  {const {OnlineWindow}=require('./online.cjs');online=new OnlineWindow({request:requestBackend,write,appearance:appearanceState,cue:key=>send('yingxu:online-cue',key),setLanguage:uiLanguage=>updateAppearance({uiLanguage}),icon:ICON,incoming:path.join(profile,'python/subtitles/.incoming'),diagnostics});}
   createInterface({input:backend.stdout,crlfDelay:Infinity}).on('line',line=>{
     try {
       if(Buffer.byteLength(line,'utf8')>8192){if(diagnostics)process.stderr.write(JSON.stringify({diagnostic:'oversize-frame',bytes:Buffer.byteLength(line,'utf8'),joinedFrames:(line.match(/\"v\":2/g)||[]).length})+'\n');throw Error('MESSAGE_TOO_LARGE');}
@@ -225,12 +288,27 @@ app.whenReady().then(async()=>{
   const scheduleDisplay=()=>{clearTimeout(displayTimer);displayTimer=setTimeout(queryDisplay,120);};
   queryDisplay();nativeTheme.on('updated',appearanceChanged);win.on('move',scheduleDisplay);
   screen.on('display-metrics-changed',scheduleDisplay);win.on('closed',()=>{clearTimeout(displayTimer);online?.close();});
-  win.once('ready-to-show',()=>{win.show();if(diagnostics)win.setAlwaysOnTop(true);win.focus();if(diagnostics)process.stdout.write(JSON.stringify({type:'window',pid:process.pid,handle:win.getNativeWindowHandle().readBigUInt64LE().toString(),effects:effectProfile,visible:win.isVisible()})+'\n');});
+  win.once('ready-to-show',()=>{
+    if(backgroundTest)win.webContents.setBackgroundThrottling(false);
+    else {win.show();if(diagnostics)win.setAlwaysOnTop(true);win.focus();}
+    if(diagnostics)process.stdout.write(JSON.stringify({type:'window',pid:process.pid,handle:win.getNativeWindowHandle().readBigUInt64LE().toString(),effects:effectProfile,visible:win.isVisible()})+'\n');});
   await win.loadURL('yingxu://app/workspace.html');
+  updates.start();
+  if(app.isPackaged&&argument('update-token')){
+    await backendReady;
+    // A renderer handshake and a responsive local service prove successful
+    // startup. A loading HTML file on its own is not sufficient.
+    for(let attempt=0;attempt<120&&!serviceSession&&!closed;attempt++)
+      await new Promise(resolve=>setTimeout(resolve,100));
+    if(!serviceSession||closed){app.quit();return;}
+    try{await requestBackend('app.state');}catch{app.quit();return;}
+    await updateLoaded({profile,root:ROOT,token:argument('update-token'),current:currentVersion}).catch(()=>{});
+    setTimeout(()=>updates.report(),2000).unref();
+  }
 }).catch(error=>{process.stderr.write(String(error.stack||error)+'\n');dialog.showErrorBox('映序未能启动',startupError||'本地服务未能启动，请检查运行环境。文件与数据目录均已保留。');app.quit();});
 app.on('window-all-closed',()=>app.quit());
 app.on('before-quit',event=>{
-  if(!quitting){transfers.flow.shutdown();transfers.engine.close();}
+  if(!quitting){updates.close();transfers.flow.shutdown();transfers.engine.close();}
   if(quitting||!backend||closed)return;
   event.preventDefault();quitting=true;online?.close();write({type:'shutdown'});
   // A slow media operation must finish cooperatively; never kill its Python worker.

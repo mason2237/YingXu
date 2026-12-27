@@ -1,3 +1,4 @@
+import {cue} from './feedback-cues.js';
 import {el,iconNode} from './icons.js';
 import {revealRows,animateOnce} from './interaction.js';
 
@@ -70,11 +71,12 @@ export function selection({adapter,store,run,message,submit}){
   $('all').parentElement.title='全选当前筛选范围内的所有文件  Ctrl+A';
   let files=[],visible=[],page=0,anchor=null,previous=null,version=0;
   const selected=new Set(), pageSize=80;
+  const {compare}=new Intl.Collator('zh-CN',{numeric:true});
   function edit(apply){
     const before=new Set(selected);
     apply();
     if(before.size!==selected.size||[...before].some(key=>!selected.has(key))){
-      previous=before;version++;
+      previous=before;version++;cue('select');
     }
     if($('kind').value==='selected'){
       const host=$('files'),top=host.scrollTop,current=[...host.querySelectorAll('input')].indexOf(document.activeElement);
@@ -196,14 +198,14 @@ export function selection({adapter,store,run,message,submit}){
     selected.clear();for(const key of previous)selected.add(key);
     previous=null;anchor=null;version++;
     if($('kind').value==='selected')filter(false);else update();
-    message('已撤回上一次勾选变更。');
+    cue('undo',$('undo'));message('已撤回上一次勾选变更。');
   };
   $('prev').onclick=()=>{page--;render(-1);};$('next').onclick=()=>{page++;render(1);};
   $('search').oninput=()=>filter();$('kind').onchange=$('lang').onchange=()=>filter();
   $('add').onclick=run(()=>submit([...selected],!$('auto-wrap').hidden&&$('auto').checked));
   store.addEventListener('change',()=>{if(files.length)update();});
   return entries=>{
-    files=entries.sort((a,b)=>a.folder.localeCompare(b.folder,'zh-CN',{numeric:true})||a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
+    files=entries.sort((a,b)=>compare(a.folder,b.folder)||compare(a.name,b.name));
     for(const file of files)file.tags=languages(file.name);
     previous=null;selected.clear();
     if(files.length===1)selected.add(files[0].key);

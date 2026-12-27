@@ -1,0 +1,102 @@
+/* The mixer lives in the existing native dialog. The wave is measured from
+   the packaged PCM. Only its clipping edge moves while a sample plays. */
+#appearance-dialog :is(.look-tabs,#visual-settings,#sound-settings,#sound-shortcut)[hidden]{display:none!important}
+#appearance-dialog .dialog-heading{gap:12px}
+.look-tabs{display:flex;gap:2px;padding:3px;margin-left:auto;border:1px solid var(--line);background:var(--surface-soft);border-radius:12px}
+#appearance-dialog .look-tabs button{min-height:29px;padding:4px 14px;gap:6px;font-size:13px;border-radius:9px;color:var(--secondary);background:transparent;border:0}
+#appearance-dialog .look-tabs button[aria-pressed=true]{background:var(--surface);box-shadow:0 1px 4px #15346423,inset 0 0 0 1px var(--line);color:var(--blue);font-weight:600}
+#appearance-dialog .look-tabs button:hover{color:var(--blue)}
+#appearance-dialog .look-tabs svg,#sound-shortcut svg{width:16px;height:16px}
+#appearance-dialog #sound-shortcut{min-height:44px;padding:9px 12px;background:var(--surface-soft);border:1px solid var(--line);color:var(--ink);gap:9px;border-radius:12px;font-size:13px}
+#sound-shortcut strong{font-weight:580}
+#sound-shortcut small{margin-left:auto;font-size:12px;color:var(--secondary)}
+#sound-shortcut span{color:var(--blue)}
+#appearance-dialog #sound-shortcut:hover{background:var(--blue-tint);border-color:var(--focus-line)}
+#sound-shortcut:hover span:last-child{translate:2px 0}
+.sound-mix{display:flex;flex-direction:column;gap:15px}
+.sound-display{
+  --shine:#71ddff;--bloom:#9784fd;
+  isolation:isolate;position:relative;overflow:hidden;border-radius:18px;color:#fff;
+  background:linear-gradient(145deg,#19295e,#324aaf 54%,#274b9c);
+  padding:19px;display:flex;flex-direction:column;justify-content:space-between;gap:9px;min-height:237px;flex:1
+}
+#sound-settings[data-tone=success] .sound-display{--shine:#75ffdd;--bloom:#49bfff}
+#sound-settings[data-tone=review] .sound-display{--shine:#ffe6a0;--bloom:#e9a6fc}
+#sound-settings[data-tone=error] .sound-display{--shine:#ffc0b1;--bloom:#ff8cba}
+.sound-display:before,.sound-display:after{content:'';pointer-events:none;z-index:-1;position:absolute;inset:0}
+.sound-display:before{background:radial-gradient(ellipse 82% 94% at 110% 100%,var(--shine),transparent 80%),radial-gradient(ellipse 97% 60% at -20% 110%,var(--bloom),transparent);opacity:.58}
+.sound-display:after{background:repeating-radial-gradient(ellipse 110% 73% at 109% 148%,transparent 0 9px,#fff1 9.5px 10px);mask-image:linear-gradient(#0000 26%,#000)}
+.sound-meta,.sound-now,.sound-mode{display:flex;align-items:center;gap:7px}
+.sound-meta,#sound-index{font-size:12px;font-variant-numeric:tabular-nums;color:#e0ebff}
+.sound-meta svg{width:17px;height:17px;color:var(--shine)}
+#sound-time,#sound-index{margin-left:auto}
+#sound-title{font-size:23px;font-weight:620;line-height:1.3}
+#sound-wave{display:block;overflow:visible;width:100%;height:80px;fill:none;stroke-width:2.6;stroke-linecap:round}
+.sound-trace{stroke:#e0ebffbd}
+.sound-played{stroke:var(--shine);clip-path:inset(0 100% 0 0)}
+#appearance-dialog #sound-replay{align-self:flex-start;min-height:34px;gap:7px;padding:6px 14px;color:white;font-size:13px;font-weight:550;background:#12255f8a;border:1px solid #ffffff45;border-radius:18px}
+#appearance-dialog #sound-replay:enabled:hover{background:#142355bd}
+#sound-replay svg{width:14px;height:14px;fill:currentColor}
+#appearance-dialog .sound-switch{padding:0;border:0}
+.sound-switch strong,.sound-mode,.sound-level label{font-size:14px;font-weight:550}
+.sound-mode{justify-content:space-between}
+.sound-level{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center}
+#sound-percent{font-size:13px;font-variant-numeric:tabular-nums;color:var(--blue);font-weight:600}
+html body[data-page] #appearance-dialog #sound-volume{grid-column:1/-1;appearance:none;width:100%;border:0;background:none;margin:0;padding:0;height:22px;min-height:0;cursor:pointer}
+#sound-volume::-webkit-slider-runnable-track{height:5px;border-radius:8px;background:linear-gradient(to right,var(--blue) var(--level),var(--meter-track) var(--level))}
+#sound-volume::-webkit-slider-thumb{appearance:none;width:17px;height:17px;border-radius:50%;border:3px solid var(--blue);background:var(--surface);margin-top:-6px;box-shadow:0 1px 4px #14235b36}
+#sound-volume:disabled{opacity:.5}
+#sound-help{font-size:12px;line-height:1.56;min-height:38px;color:var(--secondary);margin:0}
+.sound-library{display:grid;gap:12px;grid-template-rows:repeat(5,1fr);align-content:space-between}
+.sound-family h3{font-size:13px;line-height:1.4;color:var(--secondary);font-weight:560;margin:0 0 7px}
+.sound-keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+html body[data-page] #sound-library .sound-key{
+  white-space:normal;line-height:1.28;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  font-size:12px;font-weight:500;min-height:65px;gap:7px;padding:8px 2px;min-width:0;overflow-wrap:anywhere;text-align:center;
+  border:1px solid var(--line);color:var(--ink);border-radius:12px;background:var(--surface-soft)
+}
+#sound-library .sound-key span{display:grid;place-items:center;color:var(--secondary)}
+#sound-library svg{width:19px;height:19px;stroke-width:1.7}
+html body[data-page] #sound-library button.sound-key:hover{color:var(--blue);border-color:var(--focus-line);background:var(--surface)}
+html body[data-page] #sound-library button.sound-key[aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:var(--blue-tint);box-shadow:inset 0 0 0 .5px var(--blue)}
+#sound-library .sound-key:is(:hover,[aria-pressed=true]) span{color:inherit}
+#sound-library [data-cue=error]:not([aria-pressed=true]) span{color:var(--danger)}
+#sound-library [data-cue=finish]:not([aria-pressed=true]) span{color:var(--success)}
+@media(max-height:740px){
+  .sound-library{gap:8px}
+  .sound-mix{gap:11px}
+  .sound-display{min-height:203px;padding:15px 18px}
+  html body[data-page] #sound-library .sound-key{min-height:58px}
+}
+@media(forced-colors:active){
+  #sound-volume::-webkit-slider-runnable-track{border:1px solid CanvasText}
+  #sound-volume::-webkit-slider-thumb{border:2px solid Highlight}
+  .sound-trace{stroke:CanvasText}
+  .sound-played{stroke:Highlight}
+}
+
+#appearance-dialog .sound-mix{gap:12px}
+.sound-packs{display:grid;grid-template-columns:repeat(3,1fr);padding:4px;border-radius:13px;background:var(--surface-soft);border:1px solid var(--line)}
+html body[data-page] #sound-packs button{
+  display:flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;
+  min-height:32px;padding:5px;border:1px solid transparent;color:var(--secondary);font-size:13px;font-weight:550
+}
+#sound-packs button i{width:10px;height:10px;border-radius:100%;background:linear-gradient(125deg,#789df9,#5266fa);box-shadow:inset 0 1px 0 #fff7}
+#sound-packs button[data-pack=wood] i{background:linear-gradient(125deg,#e9ad77,#a65c38)}
+#sound-packs button[data-pack=crystal] i{background:linear-gradient(125deg,#6edfe3,#1aa6a6)}
+html body[data-page] #sound-packs button[aria-pressed=true]{
+ background:var(--surface);border-color:var(--line);box-shadow:0 2px 5px #1928490c,0 1px 2px #1928490d;color:var(--ink)
+}
+html body[data-page] #sound-packs button:hover{color:var(--blue);background:var(--surface)}
+#sound-settings .sound-display{min-height:212px}
+#sound-settings[data-pack=wood] .sound-display{background:linear-gradient(135deg,#41231d,#865438 55%,#986338);--shine:#ffd590;--bloom:#e77e48}
+#sound-settings[data-pack=wood] .sound-display:after{background:repeating-radial-gradient(ellipse 112% 81% at -22% 137%,transparent 0 12px,#fff2 12.5px 13px)}
+#sound-settings[data-pack=crystal] .sound-display{background:linear-gradient(140deg,#11315a,#165e82 55%,#188e95);--shine:#62ffef;--bloom:#51d6fe}
+#sound-settings[data-pack=crystal] .sound-display:after{background:repeating-linear-gradient(63deg,#fff0 0 16px,#ffffff12 16px 17px,#fff0 17px 33px),linear-gradient(121deg,#fff0 43%,#ffffff20 43.5%,#fff0)}
+@media(max-height:740px){
+  #appearance-dialog .sound-mix{gap:9px}
+  #sound-settings .sound-display{min-height:180px;padding:14px 16px;gap:5px}
+  #sound-settings #sound-wave{height:58px}
+  #sound-settings .sound-packs{padding:3px}
+  html body[data-page] #sound-packs button{min-height:28px}
+}

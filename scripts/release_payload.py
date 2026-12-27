@@ -70,8 +70,10 @@ def release_documents(folder, assets, *, inputs_path, source_hashes, **unused):
         raise RuntimeError('Missing interpreter license')
     shutil.copy2(python_license,licenses/'Python-LICENSE.txt')
     documentation = folder/'docs';documentation.mkdir(exist_ok=True)
-    for name in ('DEPENDENCIES.md', 'RELEASE_VALIDATION.md'):
+    for name in ('DEPENDENCIES.md', 'RELEASE_VALIDATION.md', 'FEEDBACK_1.2.zh-CN.md'):
         shutil.copy2(ROOT/'docs'/name,documentation)
+    shutil.copy2(ROOT/'docs/FEEDBACK_1.2.zh-CN.md', folder/'映序使用说明.md')
+    shutil.copy2(ROOT/'docs/DOWNLOAD_CENTER.zh-CN.md', folder/'下载中心使用说明.md')
     evidence = ROOT/'docs/evidence'/f'local-{VERSION}.json'
     if evidence.is_file():
         (documentation/'evidence').mkdir(exist_ok=True)

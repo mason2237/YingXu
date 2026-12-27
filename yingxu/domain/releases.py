@@ -20,7 +20,7 @@ YEAR=re.compile(r'(?<!\d)((?:19|20)\d{2})(?!\d)')
 TECH=re.compile(r'(?i)(?<![a-z0-9])(?:\d{3,4}[pi]|2160p|4k|8k|remux|x26[45]|h[ .]?26[45]|hevc|avc|aac|dts|hdr10?|dv)(?![a-z0-9])')
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ParsedRelease:
     title: str | None = None
     year: int | None = None

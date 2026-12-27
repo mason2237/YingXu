@@ -1,4 +1,5 @@
 """Strict production actions. Paths, target names and commands are never inputs."""
+from ..domain.review import MAX_FOLDERS
 from ..domain.matching import VIDEO_EXTS
 from .messages import IDENTIFIER, ProtocolError, decode_request
 
@@ -6,7 +7,9 @@ CONTEXT = {"scanId", "revision"}
 ROW = CONTEXT | {"rowId"}
 SCHEMAS = {
     "app.hello": (set(), set()), "app.state": (set(), set()),
-    "folder.choose": (set(), set()),
+    "folder.choose": (set(), {"appendTo"}),
+    "folder.list": ({"folderId"}, {"offset", "limit"}),
+    "folder.keep": ({"folderId", "folderIds"}, set()),
     "subtitle.open": (CONTEXT, {"rowId", "needsId", "external"}),
     "scan.start": ({"folderId", "recursive", "move"}, set()),
     "scan.configure": ({"recursive", "move"}, set()),
@@ -33,6 +36,8 @@ SCHEMAS = {
     "file.reveal": ({"fileId"}, set()), "file.copyName": ({"fileId"}, set()),
 }
 SCHEMAS['review.ids'] = SCHEMAS['review.query']
+SCHEMAS['duplicates.start'] = (CONTEXT | {'includeVideos'}, set())
+SCHEMAS['duplicates.page'] = (CONTEXT | {'reportId'}, {'offset', 'limit'})
 SCHEMAS['job.result'] = ({'jobId'}, {'offset', 'limit'})
 SCHEMAS['operation.resumePreview'] = ({'runId'}, set())
 SCHEMAS['operation.undoPreview'] = ({'runId'}, set())
@@ -122,9 +127,10 @@ def validate(action, params):
             valid=type(value) is int and 1<=value<=1000
         elif key=='fileIndex':
             valid=type(value) is int and 0<=value<200
-        elif key in {'taskIds', 'artifactIds'}:
-            valid = isinstance(value, list) and 1 <= len(value) <= 20 and all(isinstance(item, str) and IDENTIFIER.fullmatch(item) for item in value) and len(set(value)) == len(value)
-        elif key in {"recursive", "move", "skipped", "includeIds", "acknowledged", "enabled", "use", "includeHash", "speech", "subtitles", "external", "cacheOnly"}:
+        elif key in {'taskIds', 'artifactIds', 'folderIds'}:
+            limit = MAX_FOLDERS if key == 'folderIds' else 20
+            valid = isinstance(value, list) and 1 <= len(value) <= limit and all(isinstance(item, str) and IDENTIFIER.fullmatch(item) for item in value) and len(set(value)) == len(value)
+        elif key in {"includeVideos", "recursive", "move", "skipped", "includeIds", "acknowledged", "enabled", "use", "includeHash", "speech", "subtitles", "external", "cacheOnly"}:
             valid = type(value) is bool
         elif key in {"revision", "reviewRevision", "offset", "limit"}:
             maximum = (30 if action == "history.list" else 200) if key == "limit" else 2**31-1

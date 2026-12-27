@@ -114,7 +114,7 @@ export class ModalLiquidActions {
   constructor(options) {this.host = document.createElement('div');this.host.className = 'modal-liquid-dock';this.options = options;this.footer = null;this.actions = null;}
   sync() {
     const active = document.activeElement?.closest('dialog[open]') || [...document.querySelectorAll('dialog[open]')].at(-1);
-    const footer = active?.querySelector('.dialog-footer');
+    const footer = active?.id==='duplicates-dialog' ? null : active?.querySelector('.dialog-footer');
     if (footer === this.footer) return;
     this.detach();if (!footer) return;
     this.footer = footer;footer.before(this.host);this.host.append(footer);

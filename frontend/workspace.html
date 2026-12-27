@@ -28,6 +28,10 @@
 <link rel="stylesheet" href="css/review.css">
 <link rel="stylesheet" href="css/pairing.css">
   <link rel="stylesheet" href="css/ui-language.css">
+  <link rel="stylesheet" href="css/sound-panel.css">
+  <link rel="stylesheet" href="css/duplicates.css">
+  <link rel="stylesheet" href="css/studio-theme.css">
+  <link rel="stylesheet" href="css/software-updates.css">
   <script type="module" src="js/ui-language.js"></script>
 </head>
 <body>
@@ -38,7 +42,7 @@
     </nav>
     <div class="brand"><span class="brand-symbol" data-icon="logo"></span><strong>映序</strong><span class="brand-description">字幕整理</span></div>
     <nav class="workflow" aria-label="整理流程"><span data-workflow="1"><i>1</i>选择目录</span><span data-workflow="2" class="current" aria-current="step"><i>2</i>审阅匹配</span><span data-workflow="3"><i>3</i>预览整理</span></nav>
-    <div class="chrome-actions"><label class="theme-quick"><span class="sr-only">界面主题</span><select id="theme-quick" data-theme-select aria-label="界面主题"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><button id="history-button" class="text-button" type="button"><span data-icon="history"></span>操作记录</button><button id="appearance-button" class="icon-button" aria-label="外观与动效" title="外观与动效" type="button"><span data-icon="settings"></span></button></div>
+    <div class="chrome-actions"><label class="theme-quick"><span class="sr-only">界面主题</span><select id="theme-quick" data-theme-select aria-label="界面主题"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><button id="history-button" class="text-button" type="button"><span data-icon="history"></span>操作记录</button><button id="updates-button" type="button" class="icon-button" aria-label="软件更新" title="软件更新" aria-haspopup="dialog" hidden><span data-icon="update"></span><span class="update-link-label">更新</span><i hidden></i></button><button id="appearance-button" class="icon-button" aria-label="外观与动效" title="外观与动效" type="button"><span data-icon="settings"></span></button></div>
   </header>
   <dialog id="cache-panel" aria-labelledby="cache-title">
     <div class="cache-top">
@@ -189,8 +193,13 @@
   <dialog id="dl-dialog" class="compact-dialog" aria-labelledby="dl-dialog-title"><div class="dialog-heading"><h2 id="dl-dialog-title"></h2><button class="icon-button" id="dl-close" aria-label="关闭"><span data-icon="x"></span></button></div><div id="dl-body"></div><p id="dl-error" role="alert"></p><div class="dl-line" id="dl-actions"></div></dialog>
   <dialog id="inspector-dialog" class="inspector-dialog" aria-labelledby="inspector-title"></dialog>
   <dialog id="appearance-dialog" class="compact-dialog" aria-labelledby="appearance-title">
-    <div class="dialog-heading"><h2 id="appearance-title" tabindex="-1" data-initial-focus>外观与动效</h2><button data-close class="icon-button" aria-label="关闭外观设置" type="button"><span data-icon="x"></span></button></div>
-    <div class="look-grid">
+    <div class="dialog-heading"><h2 id="appearance-title" tabindex="-1" data-initial-focus>外观与动效</h2>
+      <div class="look-tabs" role="group" aria-label="设置页面" hidden>
+        <button id="look-visuals" aria-pressed="true" aria-controls="visual-settings" type="button"><span data-icon="spark"></span>外观</button>
+        <button id="look-style" aria-pressed="false" aria-controls="style-settings" type="button"><span data-icon="palette"></span>主题</button>
+        <button id="look-sounds" aria-pressed="false" aria-controls="sound-settings" type="button"><span data-icon="wave"></span>音效</button>
+      </div><button data-close class="icon-button" aria-label="关闭外观设置" type="button"><span data-icon="x"></span></button></div>
+    <div class="look-grid" id="visual-settings">
       <section class="look-left" aria-label="外观预览">
         <div class="look-scene" id="look-scene">
           <canvas id="look-wave" aria-hidden="true"></canvas>
@@ -204,7 +213,9 @@
           <button type="button" data-mode="system"><i></i>跟随系统</button><button type="button" data-mode="light"><i></i>浅色</button><button type="button" data-mode="dark"><i></i>深色</button>
         </div>
         <p id="effect-status" role="status"></p>
-        <label class="setting-row ui-sounds-row" hidden><span><strong>界面音效</strong><small>仅在需要确认、整批完成或关键失败时提示</small></span><input id="ui-sounds" type="checkbox" role="switch" checked></label>
+        <button id="sound-shortcut" type="button" aria-controls="sound-settings" hidden>
+          <span data-icon="wave"></span><strong>试听与音量</strong><small id="sound-summary"></small><span data-icon="arrow"></span>
+        </button>
       </section>
       <section class="look-right" aria-label="动效与显示">
         <label class="setting-row"><span><strong>液态玻璃</strong><small>工具栏折射与按钮弹性反馈</small></span><input id="glass-setting" type="checkbox" role="switch" checked></label>
@@ -217,9 +228,159 @@
         <p id="native-hdr-status" class="subtle-text" role="status">正在读取实际输出状态</p>
       </section>
     </div>
+    <div class="look-grid" id="style-settings" hidden>
+      <section class="style-scene" aria-label="主题预览">
+        <div class="style-art">
+          <div class="style-kicker"><span data-icon="logo"></span><span>映序</span></div>
+          <div class="style-orb" aria-hidden="true"></div>
+          <div class="style-sheets" aria-hidden="true"><i></i><i></i><i><span data-icon="play"></span><b></b><b></b></i></div>
+          <div class="style-caption">
+            <span id="style-mark" data-icon="check"></span>
+            <div><strong id="style-caption-title" role="status">字幕已就绪</strong>
+              <span id="style-filename" translate="no">Harbor.S01E03.zh.srt</span>
+            </div>
+          </div>
+        </div>
+        <div class="style-demos">
+          <button type="button" id="preview-rename" class="secondary"><span data-icon="pair"></span>预览改名</button>
+          <button type="button" id="preview-download" class="secondary"><span data-icon="transfer"></span>下载完成</button>
+        </div>
+        <small>仅预览效果，不会改动文件或启动下载。</small>
+      </section>
+      <section class="style-options" aria-label="个性化">
+        <div class="style-group">
+          <div class="style-row"><strong>主题色</strong><button id="style-reset" type="button"><span data-icon="undo"></span>恢复本页默认</button></div>
+          <div id="style-swatches" role="group" aria-label="预设主题色"></div>
+          <div class="style-row style-custom">
+            <label for="style-color">自定义颜色</label>
+            <span class="style-input"><input type="color" id="style-color" value="#4169ed" aria-label="选择颜色">
+              <input id="style-hex" type="text" aria-label="十六进制颜色" maxlength="7" spellcheck="false" autocomplete="off" translate="no" value="#4169ED"></span>
+          </div>
+        </div>
+        <div class="style-group style-material">
+          <div class="style-level"><label for="style-frost">玻璃磨砂</label><input id="style-frost" type="range" min="0" max="100" value="52"><output for="style-frost" translate="no"></output></div>
+          <div class="style-level"><label for="style-glow">柔光强度</label><input id="style-glow" type="range" min="0" max="100" value="60"><output for="style-glow" translate="no"></output></div>
+          <small id="style-note" hidden></small>
+        </div>
+        <div class="style-group">
+          <div class="style-row"><strong>特效性能</strong><span id="quality-live" role="status"></span></div>
+          <div class="quality-choices" role="group" aria-label="特效性能">
+            <button type="button" data-quality="auto" aria-pressed="true">自动</button>
+            <button type="button" data-quality="full" aria-pressed="false">精致</button>
+            <button type="button" data-quality="light" aria-pressed="false">轻量</button>
+          </div>
+          <p id="quality-explain"></p>
+        </div>
+      </section>
+    </div>
+    <div class="look-grid" id="sound-settings" hidden>
+      <section class="sound-mix" aria-label="声音设置">
+        <div class="sound-packs" id="sound-packs" role="group" aria-label="音效包">
+          <button type="button" data-pack="classic" aria-pressed="true"><i></i>映序</button>
+          <button type="button" data-pack="wood" aria-pressed="false"><i></i>木语</button>
+          <button type="button" data-pack="crystal" aria-pressed="false"><i></i>琉璃</button>
+        </div>
+        <div class="sound-display">
+          <div class="sound-meta"><span data-icon="wave"></span><span>音效试听</span><span id="sound-time" translate="no"></span></div>
+          <div class="sound-now"><strong id="sound-title"></strong><span id="sound-index" translate="no"></span></div>
+          <svg id="sound-wave" aria-hidden="true" viewBox="0 0 272 80" preserveAspectRatio="none">
+            <path class="sound-trace"></path><path class="sound-played"></path>
+          </svg>
+          <button type="button" id="sound-replay"><span data-icon="play"></span>播放试听</button>
+        </div>
+        <label class="setting-row sound-switch"><strong>界面音效</strong><input id="ui-sounds" type="checkbox" role="switch" checked></label>
+        <div class="sound-level">
+          <label for="sound-volume">音量</label><output id="sound-percent" for="sound-volume" translate="no"></output>
+          <input id="sound-volume" type="range" min="0" max="100" step="1" value="50">
+        </div>
+        <label class="sound-mode">播放范围<select id="sound-mode">
+          <option value="full">完整反馈</option><option value="essential">仅重要提示</option>
+        </select></label>
+        <p id="sound-help" role="status"></p>
+      </section>
+      <section class="sound-library" aria-label="全部音效" id="sound-library"></section>
+    </div>
+  </dialog>
+  <dialog id="updates-dialog" aria-labelledby="updates-title">
+    <div class="dialog-heading">
+      <h2 id="updates-title" data-initial-focus tabindex="-1">软件更新</h2>
+      <button type="button" class="icon-button" data-close aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="update-body">
+      <section class="update-banner">
+        <span data-icon="logo"></span>
+        <div><strong>映序</strong><span id="updates-version" translate="no"></span></div>
+        <button id="updates-notes" type="button">发布说明<span data-icon="arrow"></span></button>
+      </section>
+      <div class="update-status">
+        <div class="update-line"><h3 id="updates-state" role="status"></h3><span id="updates-size" translate="no"></span></div>
+        <progress id="updates-progress" hidden aria-label="更新进度"></progress>
+        <p id="updates-detail"></p>
+        <p id="updates-last" hidden></p>
+      </div>
+      <div class="update-settings">
+        <label><span><strong>自动检查更新</strong><small>每天自动检查 GitHub 正式版，连接失败后稍晚重试。</small></span>
+          <input id="updates-auto" type="checkbox" role="switch"></label>
+        <label><span><strong>在后台自动下载</strong><small>发现新版后下载完整安装包，重启安装前仍会请你确认。</small></span>
+          <input id="updates-download" type="checkbox" role="switch"></label>
+      </div>
+      <div id="updates-approval" hidden>
+        <strong>确认安装并重启映序？</strong>
+        <p>请先结束下载、整理和配对任务。将保留原程序作为备份，设置和记录继续使用。</p>
+      </div>
+      <div class="update-actions">
+        <span id="updates-checked"></span>
+        <button id="updates-alt" class="secondary" type="button" hidden></button>
+        <button id="updates-do" class="primary" type="button">检查更新</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="duplicates-dialog" aria-labelledby="duplicates-title">
+    <div class="dialog-heading">
+      <div><span class="eyebrow">当前扫描范围</span><h2 id="duplicates-title" tabindex="-1" data-initial-focus>查找重复文件</h2></div>
+      <button type="button" class="icon-button" data-close aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="duplicate-options">
+      <div><strong>按文件内容查重</strong><p>只读检查本地字幕，跳过空文件。不会移动或删除文件。</p></div>
+      <label><input id="duplicates-videos" type="checkbox">同时检查视频</label>
+    </div>
+    <p id="duplicates-hint" hidden>完整核对大视频可能需要较长时间，随时可以停止。</p>
+    <div class="duplicate-overview" role="status"><span id="duplicates-status"></span><span id="duplicates-count"></span></div>
+    <progress id="duplicates-progress" hidden aria-label="查重进度"></progress>
+    <div id="duplicates-list" tabindex="0" aria-label="重复文件列表"></div>
+    <div class="dialog-footer">
+      <div id="duplicates-paging" class="page-nav" hidden>
+        <button id="duplicates-previous" class="icon-button small" type="button" aria-label="上一页"><span data-icon="left"></span></button>
+        <span id="duplicates-page"></span>
+        <button id="duplicates-next" class="icon-button small" type="button" aria-label="下一页"><span data-icon="arrow"></span></button>
+      </div>
+      <button class="secondary" type="button" data-close>关闭</button>
+      <button class="primary" type="button" id="duplicates-start">开始查重</button>
+    </div>
+  </dialog>
+  <dialog id="folders-dialog" aria-labelledby="folders-title">
+    <div class="dialog-heading">
+      <div><span class="eyebrow">扫描范围</span><h2 id="folders-title" data-initial-focus tabindex="-1">管理文件夹</h2></div>
+      <button type="button" class="icon-button" data-close aria-label="关闭文件夹列表"><span data-icon="x"></span></button>
+    </div>
+    <p class="dialog-note">每个文件夹独立匹配。取消勾选只会移出本次扫描，不会删除文件。</p>
+    <div id="folder-list" class="folder-list"></div>
+    <div class="dialog-footer">
+      <span id="kept-folders" class="subtle-text" role="status"></span>
+      <button type="button" class="secondary" data-close>取消</button>
+      <button type="button" class="primary" id="keep-folders" disabled>保留并重新扫描</button>
+    </div>
   </dialog>
   <dialog id="candidate-dialog" class="candidate-dialog" aria-labelledby="candidate-title"><div class="dialog-heading"><div><span class="eyebrow">人工审阅</span><h2 id="candidate-title" tabindex="-1" data-initial-focus>选择合适的字幕</h2></div><button data-close class="icon-button" aria-label="关闭候选对比" type="button"><span data-icon="x"></span></button></div><p class="dialog-note" id="candidate-video"></p><div id="candidate-list" class="candidate-list"></div><div class="dialog-footer"><span class="subtle-text">人工指定后仍需确认，匹配评分保持原值。</span><button data-close class="secondary" type="button">返回审阅</button></div></dialog>
-  <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-title"><div class="dialog-heading"><div><span class="eyebrow">整理前，再看一眼</span><h2 id="preview-title" tabindex="-1" data-initial-focus>变更预览</h2><p id="preview-summary" class="dialog-note"></p></div><button data-close class="icon-button" aria-label="关闭变更预览" type="button"><span data-icon="x"></span></button></div><div id="preview-warning" class="notice warning" hidden></div><div class="preview-columns"><span>原名称 / 目录</span><span></span><span>最终名称 / 目录</span><span>处理</span></div><div id="preview-items" class="preview-items"></div><div class="preview-pagination"><span id="preview-page-label"></span><div><button id="preview-prev" class="icon-button small" aria-label="上一页变更" type="button"><span data-icon="left"></span></button><button id="preview-next" class="icon-button small" aria-label="下一页变更" type="button"><span data-icon="arrow"></span></button></div></div><div class="confirmation-strip"><label><input id="preview-ack" type="checkbox">我已核对原名称、目标名称与提示</label><span>核对固定计划并明确确认后，才执行文件整理。</span></div><div class="dialog-footer"><button data-close class="secondary" type="button">返回继续审阅</button><button id="execute-button" class="primary" type="button" disabled title="核对目标并勾选确认后执行">确认整理<span data-icon="lock"></span></button></div></dialog>
+  <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-title"><div class="dialog-heading"><div><span class="eyebrow">整理前，再看一眼</span><h2 id="preview-title" tabindex="-1" data-initial-focus>变更预览</h2><p id="preview-summary" class="dialog-note"></p></div><button data-close class="icon-button" aria-label="关闭变更预览" type="button"><span data-icon="x"></span></button></div><div id="preview-warning" class="notice warning" hidden></div><div class="preview-columns"><span>原名称 / 目录</span><span></span><span>最终名称 / 目录</span><span>处理</span></div><div id="preview-items" class="preview-items"></div><div class="preview-pagination"><span id="preview-page-label"></span><div><button id="preview-prev" class="icon-button small" aria-label="上一页变更" type="button"><span data-icon="left"></span></button><button id="preview-next" class="icon-button small" aria-label="下一页变更" type="button"><span data-icon="arrow"></span></button></div></div><div class="confirmation-strip"><span id="preview-safety">核对固定计划并明确确认后，才执行文件整理。</span></div>
+    <div class="dialog-footer">
+      <button data-close class="secondary" type="button">返回继续审阅</button>
+      <div class="approval-actions">
+        <label class="approval-check" for="preview-ack"><span>我已核对原名称、目标名称与提示</span><input id="preview-ack" type="checkbox" aria-describedby="preview-safety"></label>
+        <button id="execute-button" class="primary" type="button" disabled title="核对目标并勾选确认后执行">确认整理<span data-icon="lock"></span></button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="history-dialog" class="history-dialog" aria-labelledby="history-title"><div class="dialog-heading"><div><span class="eyebrow">本地整理记录</span><h2 id="history-title" tabindex="-1" data-initial-focus>操作记录</h2></div><button data-close class="icon-button" aria-label="关闭操作记录" type="button"><span data-icon="x"></span></button></div><div id="history-content"></div><div class="dialog-footer"><span class="subtle-text">已完成的变更保存在本机。</span><button data-close class="secondary" type="button">完成</button></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" popover="manual" hidden><span id="toast-symbol" aria-hidden="true"></span><span id="toast-message"></span><button id="toast-close" data-notice-close class="icon-button small" type="button" aria-label="关闭提示"><span data-icon="x"></span></button><i data-notice-timer aria-hidden="true"></i></div>
   <canvas id="particles" aria-hidden="true"></canvas>

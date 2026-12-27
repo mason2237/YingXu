@@ -75,25 +75,33 @@ def top_two(values):
 
 
 class AssessmentIndex:
-    def __init__(self, videos, subtitles, should_stop=None):
+    def __init__(self, videos, subtitles, should_stop=None, *, scopes=None):
+        self.scopes = scopes or {}
         self.videos, self.subtitles = tuple(videos), tuple(subtitles)
         self.metadata = {}
         for path in (*self.videos,*self.subtitles):
             check_cancelled(should_stop)
             self.metadata[path]=parse_release(path.name)
         self.groups = {path:release_key(path) for path in self.subtitles}
-        self.duplicates = Counter((self.groups[path],variant_of(path).key) for path in self.subtitles)
+        self.video_keys = {path:release_key(path) for path in self.videos}
+        self.duplicates = Counter((self.scopes.get(path),self.groups[path],variant_of(path).key) for path in self.subtitles)
+        def bucket(path):
+            metadata = self.metadata[path]
+            # facts() rejects both unequal coverage and one-sided season/episode
+            # metadata. The remaining evidence is still evaluated by facts().
+            return self.scopes.get(path), clean_token(metadata.title), metadata.season, metadata.episodes
+
         buckets=defaultdict(list)
         for sub in self.subtitles:
             check_cancelled(should_stop)
-            title=self.metadata[sub].title
-            if title:buckets[clean_token(title)].append(sub)
+            if self.metadata[sub].title:
+                buckets[bucket(sub)].append(sub)
         self.video_summary, self.subtitle_summary = {}, {}
         for video in self.videos:
             check_cancelled(should_stop)
             grouped, exact = {}, set()
-            title=self.metadata[video].title
-            for sub in buckets.get(clean_token(title) if title else '', ()):
+            options = buckets.get(bucket(video), ()) if self.metadata[video].title else ()
+            for sub in options:
                 check_cancelled(should_stop)
                 _evidence,conflicts,missing=facts(self.metadata[video],self.metadata[sub])
                 if conflicts or missing:continue
@@ -101,7 +109,7 @@ class AssessmentIndex:
                 if score<=MATCH_THRESHOLD:continue
                 group=self.groups[sub]
                 if group not in grouped or score>grouped[group][0]:grouped[group]=(score,sub)
-                is_exact=release_key(video)==group
+                is_exact=self.video_keys[video]==group
                 if is_exact:exact.add(group)
                 summary=self.subtitle_summary.setdefault(sub,{'count':0,'exact':0,'top':[]})
                 summary['count']+=1;summary['exact']+=int(is_exact)
@@ -116,15 +124,15 @@ class AssessmentIndex:
         reasons=list((*conflicts,*missing))
         variant=variant_of(subtitle)
         if variant.ambiguous:reasons.append('字幕语言或脚本标注存在冲突')
-        group=self.groups.get(subtitle,release_key(subtitle))
+        group=self.groups.get(subtitle) or release_key(subtitle)
         row=self.video_summary.get(video,{'count':0,'exact':set(),'top':[]})
         sub=self.subtitle_summary.get(subtitle,{'count':0,'exact':0,'top':[]})
-        exact=release_key(video)==group
+        exact=(self.video_keys.get(video) or release_key(video))==group
         if row['count']>1 and not (exact and len(row['exact'])==1):
             reasons.append('存在多份同用途版本候选，请比较前两项')
         if sub['count']>1 and not (exact and sub['exact']==1):
             reasons.append('同一字幕适合多个视频，请确认归属')
-        if self.duplicates.get((group,variant.key),0)>1:
+        if self.duplicates.get((self.scopes.get(subtitle),group,variant.key),0)>1:
             reasons.append('同版同用途有多个文件或格式，请选择一份')
         if score<AUTO_APPLY_THRESHOLD:reasons.append('名称匹配分未达到原有采纳门槛')
         alternatives=[value for value,path in row['top'] if self.groups.get(path)!=group]

@@ -24,7 +24,7 @@ TOKENS = sorted((*LANGUAGES, *PURPOSES, *COMBINED), key=len, reverse=True)
 TRAILING = re.compile(r'(?:^|[. _\-\[])(?P<tag>'+ '|'.join(map(re.escape,TOKENS)) +r')\]?$')
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SubtitleVariant:
     languages: tuple[str,...] = ()
     script: str = ''
@@ -62,7 +62,7 @@ class SubtitleVariant:
             *(['评论'] if self.commentary else []), *(['标注冲突'] if self.ambiguous else [])])
 
 
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=16384)
 def split_variant(stem: str) -> tuple[str, SubtitleVariant, str]:
     """Only consume known trailing tags; never infer language from the title."""
     if len(stem)>2048:

@@ -93,11 +93,18 @@ html[data-interactions] #inspector .compare-link{padding:4px 7px;min-height:27px
 #preview-items .preview-item>div:first-child strong{color:var(--ink)}
 #preview-items .preview-item small:first-child{margin:0 0 2px}
 #preview-dialog .preview-pagination{padding:7px 24px;border-top:1px solid var(--line);min-height:36px}
-#preview-dialog .confirmation-strip{gap:4px;padding:13px 25px;transition:background .22s,border-color .22s}
-#preview-dialog .confirmation-strip:has(:checked){background:var(--blue-tint);border-color:var(--focus-line)}
-#preview-dialog .confirmation-strip label{font-weight:560;color:var(--ink);font-size:14px}
-#preview-dialog .confirmation-strip label:has(:checked){color:var(--blue)}
-#preview-dialog .confirmation-strip>span{padding-left:25px;font-size:12px;color:var(--secondary)}
+#preview-dialog .confirmation-strip{padding:9px 25px}
+#preview-dialog .confirmation-strip>span{font-size:12px;color:var(--secondary);line-height:1.5}
+/* Keep the label and button background in the same theme even mid-switch. */
+html[data-interactions] body[data-page] .dialog-footer button:is(.secondary,.primary){
+  transition-property:scale,translate,border-color,box-shadow,filter,opacity
+}
+#preview-dialog .approval-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
+#preview-dialog .approval-check{display:flex;align-items:center;justify-content:flex-end;gap:9px;min-height:42px;padding:5px 4px 5px 12px;border-radius:10px;font-size:13px;font-weight:560;text-align:right;line-height:1.45;cursor:pointer}
+#preview-dialog .approval-check:hover,#preview-dialog .approval-check:focus-within{background:var(--blue-tint)}
+#preview-dialog .approval-check:has(:checked){color:var(--blue)}
+#preview-dialog .approval-check:has(:disabled){cursor:default;color:var(--muted)}
+#preview-ack{flex:none;width:19px;height:19px;margin:0;accent-color:var(--blue);cursor:inherit}
 #preview-dialog #execute-button{min-width:132px}
 #preview-dialog #execute-button[data-status=ready]{box-shadow:0 4px 15px #3255e533}
 #preview-dialog #execute-button[data-status=locked]:disabled{opacity:.75;color:var(--muted);background:var(--surface-soft);border:1px solid var(--line);box-shadow:none}

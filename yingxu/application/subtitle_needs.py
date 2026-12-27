@@ -90,7 +90,7 @@ class SubtitleNeeds:
         buckets=defaultdict(list);inventory=defaultdict(dict)
         for path in data.review.subtitles:
             check_cancelled(worker.stop.is_set)
-            key,variant=identity_key(path),variant_of(path).key
+            key,variant=(data.review.scope(path), identity_key(path)),variant_of(path).key
             buckets[(key,variant)].append(path)
             if data.review.owner(path) is None:inventory[key].setdefault(variant,path)
         rows=[];offers={}
@@ -103,7 +103,8 @@ class SubtitleNeeds:
             # A damaged current match must not hide a usable local alternative
             # of the same variant and trigger another download.
             variants={e.variant.key for e in evidence if not e.errors}
-            for key,candidate in inventory.get(identity_key(row.video),{}).items():
+            video_key = (data.review.scope(row.video), identity_key(row.video))
+            for key,candidate in inventory.get(video_key,{}).items():
                 if key in variants:continue
                 assessment=data.review.assessment.assess(row.video,candidate)
                 if not assessment.conflicts and not assessment.missing:
@@ -114,7 +115,7 @@ class SubtitleNeeds:
             for match in row.matches:
                 current=next(e for e in evidence if e.identifier==data.register(match.source))
                 if current.locked or not (current.errors or current.warnings):continue
-                candidates=buckets.get((identity_key(row.video),current.variant.key),())
+                candidates=buckets.get((video_key,current.variant.key),())
                 for candidate in candidates:
                     check_cancelled(worker.stop.is_set)
                     if candidate==match.source or data.review.owner(candidate) is not None:continue

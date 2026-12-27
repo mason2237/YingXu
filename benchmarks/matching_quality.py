@@ -22,7 +22,7 @@ def wilson(success,total):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--split',choices=['heldout'],default='heldout')
-    parser.add_argument('--baseline-ref',default='1179086')
+    parser.add_argument('--baseline-ref',default='v1.1.1')
     parser.add_argument('--output',type=Path,default=ROOT/'work/test-results/yx03-matching-quality.json')
     args=parser.parse_args()
     source=subprocess.check_output(['git','show',args.baseline_ref+':yingxu/domain/planning.py'],cwd=ROOT,text=True,encoding='utf-8')

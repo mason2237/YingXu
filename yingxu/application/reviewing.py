@@ -37,11 +37,13 @@ class ReviewData:
         self.scan_warnings = list(warnings)
         self.warning_count = len(self.scan_warnings)
         self.subtitle_ids = {register(path): path for path in review.subtitles}
-        self._query_cache = None
+        self._query_cache = self._candidate_page = None
         self.recognition = recognition or Recognition()
         self.rebuild()
 
     def rebuild(self, indices=None):
+        self._candidate_page = None
+        imported_counts = Counter(item["rowIndex"] for item in self.review.imported.values())
         rows = list(self.rows) if indices is not None else [None] * len(self.review.rows)
         for index in (indices if indices is not None else range(len(self.review.rows))):
             row = self.review.rows[index]
@@ -60,35 +62,10 @@ class ReviewData:
                 upgrade=self.review.upgrades.get(path_key(match.source))
                 if upgrade:
                     subtitles[-1]['preservedOriginal']=Path(upgrade['original']).name
-            basis = [f"已识别 · {episode(row.video)}"] if extract_episode(row.video.stem) else []
-            basis.extend(self.recognition.lines(row.video.name))
-            if identity:=self.review.identities.get(path_key(row.video)):
-                basis.append(f"当前作品人工标识 · {identity['kind']} · IMDb {identity['id']}，不会传播给相邻文件")
-            for match in row.matches:
-                assessment=self.review.assessment.assess(row.video,match.source)
-                basis.extend(f'{match.source.name} · {text}' for text in (*assessment.evidence,*assessment.why_review))
-            for rank,path in enumerate(self.review.assessment.leaders(row.video),1):
-                assessment=self.review.assessment.assess(row.video,path)
-                margins=' / '.join(f'{label} {value*100:+.1f} 分' for label,value in
-                    (('视频侧差距',assessment.video_margin),('字幕侧差距',assessment.subtitle_margin)) if value is not None)
-                basis.append(f'同版分组候选 {rank} · {path.name} · 匹配分 {assessment.score*100:.1f}'+(f' · {margins}' if margins else ''))
-            if any(match.needs_review and not match.confirmed for match in row.matches):
-                basis.append('识别模型已升级，原关联已保留；请重新核对并确认')
-            if not row.uses_embedded:
-                basis.append("评分来自原有文件名相似度算法，不代表准确概率")
-            if row.embedded:
-                basis.append("已手动选择继续处理外挂字幕，当前不按内嵌字幕通过。" if row.embedded_ignored else row.embedded["reason"])
-                if row.uses_embedded:
-                    basis.append("语言依据字幕轨标签或标题；只读取信息，不导出字幕或改动视频")
-            if any(match.manual for match in row.matches):
-                basis.append("人工指定保留原评分，核对后确认")
-            for match in row.matches:
-                if upgrade:=self.review.upgrades.get(path_key(match.source)):
-                    basis.append(f"升级候选待审阅 · 保留原字幕 {Path(upgrade['original']).name}；新文件单独命名，不覆盖，仍需最终预览确认")
-            imported_count = sum(meta["rowIndex"] == index for meta in self.review.imported.values())
-            if imported_count:
-                basis.append(f"已导入 {imported_count} 份字幕候选，请核对片源和时间轴")
-                basis.append("导入字幕确认整理后放入视频目录，原始下载包保留在暂存区")
+            imported_count = imported_counts[index]
+            # Populate the initial page immediately. Large scans need only
+            # display summaries until the user inspects another row.
+            basis = self._basis(row, imported_count) if index < 20 else None
             rows[index] = {"rowId":f"video-{index+1}", "video":{"fileId":self.register(row.video),
                 "name":row.video.name, "displayPath":str(row.video), "extension":row.video.suffix.casefold()},
                 "state":self.review.state(index), "matchCount":len(subtitles), "subtitles":subtitles,
@@ -96,12 +73,16 @@ class ReviewData:
                 "embedded": {**row.embedded, "active": row.uses_embedded, "ignored": row.embedded_ignored},
                 "embeddedSatisfied": row.uses_embedded,
                 "importedCandidateCount":imported_count}
+            if len(self.review.folders) > 1:
+                number = self.review.scope(row.video)
+                rows[index]['video']['folderLabel'] = f'{number + 1:02} · {self.review.folder_captions[number]}'
             rows[index]['matchPolicy']=POLICY_VERSION
         self.rows = rows
         self.by_id = {row["rowId"]:index for index, row in enumerate(rows)}
         self.counts = dict(Counter(self.state(row) for row in rows)); self.counts["all"] = len(rows)
         self.subtitle_count = sum(len(row["subtitles"]) for row in rows)
-        self.search_text = {row["rowId"]:" ".join([row["video"]["name"],
+        self.embedded_count = sum(row.uses_embedded and not row.skipped for row in self.review.rows)
+        self.search_text = {row["rowId"]:" ".join([row["video"]["name"], row["video"].get("folderLabel", ""),
             *[sub[key] for sub in row["subtitles"] for key in ("name","targetName")]]).casefold() for row in rows}
         self._query_cache = None
 
@@ -114,10 +95,43 @@ class ReviewData:
             raise ProtocolError("NOT_FOUND", "视频不属于当前扫描结果。")
         return self.by_id[row_id]
 
+    def _basis(self, row, imported_count):
+        basis = [f"已识别 · {episode(row.video)}"] if extract_episode(row.video.stem) else []
+        basis.extend(self.recognition.lines(row.video.name))
+        if identity:=self.review.identities.get(path_key(row.video)):
+            basis.append(f"当前作品人工标识 · {identity['kind']} · IMDb {identity['id']}，不会传播给相邻文件")
+        for match in row.matches:
+            assessment=self.review.assessment.assess(row.video,match.source)
+            basis.extend(f'{match.source.name} · {text}' for text in (*assessment.evidence,*assessment.why_review))
+        for rank,path in enumerate(self.review.assessment.leaders(row.video),1):
+            assessment=self.review.assessment.assess(row.video,path)
+            margins=' / '.join(f'{label} {value*100:+.1f} 分' for label,value in
+                (('视频侧差距',assessment.video_margin),('字幕侧差距',assessment.subtitle_margin)) if value is not None)
+            basis.append(f'同版分组候选 {rank} · {path.name} · 匹配分 {assessment.score*100:.1f}'+(f' · {margins}' if margins else ''))
+        if any(match.needs_review and not match.confirmed for match in row.matches):
+            basis.append('识别模型已升级，原关联已保留；请重新核对并确认')
+        if not row.uses_embedded:
+            basis.append("评分来自原有文件名相似度算法，不代表准确概率")
+        if row.embedded:
+            basis.append("已手动选择继续处理外挂字幕，当前不按内嵌字幕通过。" if row.embedded_ignored else row.embedded["reason"])
+            if row.uses_embedded:
+                basis.append("语言依据字幕轨标签或标题；只读取信息，不导出字幕或改动视频")
+        if any(match.manual for match in row.matches):
+            basis.append("人工指定保留原评分，核对后确认")
+        for match in row.matches:
+            if upgrade:=self.review.upgrades.get(path_key(match.source)):
+                basis.append(f"升级候选待审阅 · 保留原字幕 {Path(upgrade['original']).name}；新文件单独命名，不覆盖，仍需最终预览确认")
+        if imported_count:
+            basis.append(f"已导入 {imported_count} 份字幕候选，请核对片源和时间轴")
+            basis.append("导入字幕确认整理后放入视频目录，原始下载包保留在暂存区")
+        return basis
+
     def detail_entries(self, index, section):
         row = self.rows[index]
         if section == 'tracks':
             return row['embedded'].get('tracks', [])
+        if section == 'basis' and row[section] is None:
+            row[section] = self._basis(self.review.rows[index], row['importedCandidateCount'])
         if section in {'subtitles', 'warnings', 'basis'}:
             return row[section]
         raise ProtocolError('INVALID_REQUEST', '不支持的详情部分。')
@@ -158,14 +172,20 @@ class ReviewData:
 
     def candidates(self, index, offset=0, limit=50, artifact_id=None):
         row = self.review.rows[index]
-        candidates = self.review.candidates(index); rows = []
-        if artifact_id is not None:
-            candidates = [item for item in candidates
-                          if (info := self.review.imported.get(path_key(item[0])))
-                          and info.get('artifactId') == artifact_id and info.get('rowIndex') == index]
-        # Cache UUIDs must not arbitrarily reorder equal-score versions/languages.
-        candidates.sort(key=lambda item: (0, -item[1], item[0].name.casefold())
-            if self.review.imported.get(path_key(item[0]), {}).get("rowIndex") == index else (1, 0, ""))
+        rows = []
+        # Keep one ordering, not an N x N matrix. Rebuild on any review mutation.
+        cache_key = (self.revision, index, artifact_id)
+        if not self._candidate_page or self._candidate_page[0] != cache_key:
+            candidates = self.review.candidates(index)
+            if artifact_id is not None:
+                candidates = [item for item in candidates
+                              if (info := self.review.imported.get(path_key(item[0])))
+                              and info.get('artifactId') == artifact_id and info.get('rowIndex') == index]
+            if self.review.imported:
+                candidates.sort(key=lambda item: (0, -item[1], item[0].name.casefold())
+                    if self.review.imported.get(path_key(item[0]), {}).get("rowIndex") == index else (1, 0, ""))
+            self._candidate_page = (cache_key, candidates)
+        candidates = self._candidate_page[1]
         for rank, (path, score, owner, language) in enumerate(candidates[offset:offset+limit], offset):
             variant = variant_of(path)
             assessment = self.review.assessment.assess(row.video,path)

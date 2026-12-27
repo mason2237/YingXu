@@ -37,6 +37,7 @@ from ..application.recognition import Recognition
 from ..application.quality import Quality
 from ..domain.errors import ProtocolError
 from ..domain.media import DEFAULT_OPTIONS
+from ..domain.review import MAX_FOLDERS
 from ..domain.models import WorkflowCommand, WorkflowError
 from .lifecycle import OwnerLoop
 from .messages import MAX_BYTES, VERSION, dumps, fit_page, frames, reply, valid_id
@@ -78,6 +79,7 @@ class Host:
         self.sequence = 0
         self.cache = OrderedDict()
         self.pending = {}
+        self.folder_parts = None
         self.stopping = False
         self.send = send or self.stdout
         filesystem = LocalFilesystem()
@@ -150,7 +152,10 @@ class Host:
                     raise ProtocolError('BUSY', '系统操作队列已满。')
                 native = {'v': VERSION, 'type': 'native', 'action': request.action,
                           'requestId': rid, 'sessionId': self.session_id}
-                if request.action.startswith('file.'):
+                if request.action == 'folder.choose' and 'appendTo' in request.params:
+                    self.workspace.require_selection(request.params['appendTo'])
+                    native['append'] = True
+                elif request.action.startswith('file.'):
                     native['path'] = str(self.workspace.registered_path(request.params['fileId']))
                 elif request.action == 'operation.cache':
                     native['path'] = str(self.execution.files.buffer_root)
@@ -223,10 +228,44 @@ class Host:
         # 'event' is the transport kind; business event name stays separate.
         self.send({**frame, 'type': 'event', 'event': kind})
 
+    def folder_part(self, frame):
+        previous, self.folder_parts = self.folder_parts, None
+        if set(frame) != {'v', 'type', 'selectionId', 'index', 'paths'}:
+            return
+        key, index, paths = frame['selectionId'], frame['index'], frame['paths']
+        if not valid_id(key) or type(index) is not int or not 0 <= index < 32 or not isinstance(paths, list) or not paths:
+            return
+        if index == 0:
+            previous = (key, 0, [])
+        if previous and previous[:2] == (key, index) and len(previous[2]) + len(paths) <= MAX_FOLDERS:
+            self.folder_parts = (key, index + 1, previous[2] + paths)
+
+    def chosen_folders(self, frame):
+        parts, self.folder_parts = self.folder_parts, None
+        fields = frame.keys() & {'path', 'paths', 'selectionId', 'folderCount'}
+        if fields == {'path'}:
+            paths = [frame['path']]
+        elif fields == {'paths'}:
+            paths = frame['paths']
+        elif (fields == {'selectionId', 'folderCount'} and parts and parts[0] == frame['selectionId']
+              and type(frame['folderCount']) is int and len(parts[2]) == frame['folderCount']):
+            paths = parts[2]
+        else:
+            raise ProtocolError('INVALID_REQUEST', '未收到完整的文件夹清单，请重新选择。')
+        if (not isinstance(paths, list) or not 1 <= len(paths) <= MAX_FOLDERS or
+                any(not isinstance(path, str) or not Path(path).is_absolute() for path in paths)):
+            raise ProtocolError('INVALID_REQUEST', f'请选择 1 到 {MAX_FOLDERS} 个文件夹。')
+        return tuple(Path(path).resolve(strict=True) for path in paths)
+
     def receive(self, frame):
         if self.stopping or type(frame.get('v')) is not int or frame['v'] != VERSION:
             return
         kind = frame.get('type')
+        if kind == 'folder.part':
+            self.folder_part(frame)
+            return
+        if kind not in {'native.result', 'folder.drop'}:
+            self.folder_parts = None
         if kind == 'request':
             self.request(frame)
         elif kind == 'native.result':
@@ -279,10 +318,10 @@ class Host:
             self.workspace.native_busy = False
             self.workspace.new_page(None)
         elif kind == 'folder.drop':
-            if set(frame) != {'v', 'type', 'path'} or not isinstance(frame['path'], str):
+            if set(frame) - {'v', 'type', 'path', 'paths', 'selectionId', 'folderCount'}:
                 return
             try:
-                self.workspace.accept_folder(Path(frame['path']).resolve(strict=True), dropped=True)
+                self.workspace.accept_folders(self.chosen_folders(frame), dropped=True)
             except (OSError, ValueError, ProtocolError) as error:
                 self.push('app.error', {'message': str(error)[:200]})
         elif kind == 'browser.result':
@@ -314,7 +353,7 @@ class Host:
         # Appearance is owned by Electron; no second Python appearance state.
 
     def finish_native(self, frame):
-        allowed = {'v', 'type', 'requestId', 'sessionId', 'action', 'path', 'cancelled', 'completed', 'error'}
+        allowed = {'v', 'type', 'requestId', 'sessionId', 'action', 'path', 'paths', 'selectionId', 'folderCount', 'cancelled', 'completed', 'error'}
         if set(frame) - allowed or not valid_id(frame.get('requestId')):
             return
         pending = self.pending.get(frame['requestId'])
@@ -326,12 +365,17 @@ class Host:
         self.pending.pop(request.request_id)
         self.workspace.native_busy = False
         try:
+            result = {'cancelled': bool(frame.get('cancelled')), 'completed': True}
             if frame.get('error'):
+                if frame['error'] == 'FOLDER_COUNT':
+                    raise ProtocolError('INVALID_REQUEST', f'最多可同时选择 {MAX_FOLDERS} 个文件夹。')
+                if frame['error'] == 'FOLDER_LENGTH':
+                    raise ProtocolError('INVALID_REQUEST', '所选路径过长，请分批添加文件夹。')
                 raise ProtocolError('NATIVE_FAILED', '系统操作未完成。')
             if request.action == 'folder.choose' and not frame.get('cancelled'):
-                if not isinstance(frame.get('path'), str):
-                    raise ProtocolError('INVALID_REQUEST', '系统选择结果无效。')
-                self.workspace.accept_folder(Path(frame['path']).resolve(strict=True))
+                changed = self.workspace.accept_folders(self.chosen_folders(frame), append_to=request.params.get('appendTo'))
+                if not changed:
+                    result['unchanged'] = True
             if request.action=='sync.tool' and not frame.get('cancelled'):
                 tool=Path(frame.get('path',''))
                 if not tool.is_absolute():raise ProtocolError('INVALID_REQUEST','工具路径必须来自系统选择对话框。')
@@ -356,7 +400,7 @@ class Host:
                 data = self.workspace.launch('export', export, lambda value: value, '正在导出记录…')
                 self.respond(request.request_id, fingerprint, data=data)
                 return
-            self.respond(request.request_id, fingerprint, data={'cancelled': bool(frame.get('cancelled')), 'completed': True})
+            self.respond(request.request_id, fingerprint, data=result)
         except (OSError, ValueError, ProtocolError) as error:
             self.respond(request.request_id, fingerprint, error=as_error(error))
         self.push('native.idle')

@@ -4,6 +4,7 @@ from __future__ import annotations
 import difflib
 from dataclasses import dataclass
 from functools import lru_cache
+from heapq import merge
 import os
 import re
 import unicodedata
@@ -60,14 +61,14 @@ def extract_episode(text: str) -> tuple[int | None, int, bool] | None:
     return None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class EpisodeIdentity:
     season: int | None
     episodes: frozenset[int]
     complete: bool = True
 
 
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=16384)
 def episode_identity(text: str) -> EpisodeIdentity | None:
     """Read explicit episode coverage, without treating a pack as its first episode.
 
@@ -139,10 +140,130 @@ def is_same_path(first: Path, second: Path) -> bool:
     return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
 
 
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=16384)
 def _filename_features(stem):
     value, _language = strip_language_tag(stem)
     return clean_token(value), episode_identity(value)
+
+
+class _PerfectTitles:
+    """Find *all possible ties* when an unnumbered film has an exact title.
+
+    A different title only reaches 1.0 with the same-parent bonus. For a
+    subtitle of length n and a video title of length m a ratio of at least
+    .96 implies 24n/26 <= m <= 26n/24 and at most (n+m)/25 <= n/12
+    unmatched characters (insertions plus deletions). Among floor(n/12)+1
+    disjoint six-character blocks at least one must match contiguously. For
+    n < 12 equality is required. This is a necessary filter, never a score.
+    """
+    def __init__(self, paths, complete, should_stop):
+        self.by_title = {}
+        self.by_block = {}
+        self.lengths = {}
+        self.by_parent = {}
+        self.parents = {}
+        entries = 0
+        for index in complete:
+            check_cancelled(should_stop)
+            path = paths[index]
+            title, _ = _filename_features(path.stem)
+            if not title:
+                continue
+            self.by_title.setdefault(title, []).append(index)
+            n = len(title)
+            if n < 12:
+                continue
+            self.lengths[index] = n
+            folder = self.parents.setdefault(path.parent, len(self.parents))
+            if entries >= 150000:
+                # Cap index memory even for exceptionally long titles.
+                self.by_parent.setdefault(folder, []).append(index)
+                continue
+            k = n // 12
+            step = (n - 6) // k
+            for block in {title[i*step:i*step+6] for i in range(k+1)}:
+                self.by_block.setdefault((folder, block), []).append(index)
+                entries += 1
+
+    def ties(self, video, title, exact, should_stop):
+        folder = self.parents.get(video.parent)
+        if folder is None or len(title) < 12:
+            return exact
+        options = set(self.by_parent.get(folder, ()))
+        for block in {title[i:i+6] for i in range(len(title)-5)}:
+            check_cancelled(should_stop)
+            options.update(self.by_block.get((folder, block), ()))
+        m = len(title)
+        possible = set(exact)
+        for i in options:
+            check_cancelled(should_stop)
+            n = self.lengths[i]
+            if abs(m-n)*25 <= m+n and (n != m or n >= 25):
+                possible.add(i)
+        return sorted(possible)
+
+
+class EpisodeCandidates:
+    """Indices in input order, pruning only pairs guaranteed to score zero.
+
+    A season-less marker is a wildcard on either side. Separate indexes avoid
+    visiting every other season with the same episode number. Keep input order
+    across all three buckets so an equal score never changes the winner.
+    """
+    def __init__(self, subtitles, should_stop=None):
+        self._paths = []
+        self._titles = None
+        self.unmarked = []
+        self.by_episodes = {}
+        self.by_season = {}
+        self.complete = []
+        for index, path in enumerate(subtitles):
+            check_cancelled(should_stop)
+            self._paths.append(path)
+            _title, episode = _filename_features(path.stem)
+            if episode is None:
+                self.unmarked.append(index)
+            elif not episode.complete:
+                continue
+            else:
+                self.by_episodes.setdefault(episode.episodes, []).append(index)
+                self.by_season.setdefault((episode.season, episode.episodes), []).append(index)
+            self.complete.append(index)
+
+    def best_candidates(self, video, has_exact, should_stop=None):
+        title, episode = _filename_features(video.stem)
+        if title and episode is None and len(self.complete) >= 64:
+            if self._titles is None:
+                self._titles = _PerfectTitles(self._paths, self.complete, should_stop)
+            exact = self._titles.by_title.get(title)
+            if exact and has_exact(exact):
+                return self._titles.ties(video, title, exact, should_stop)
+        return self.for_video(video)
+
+    def for_video(self, video):
+        _title, episode = _filename_features(video.stem)
+        if episode is None:
+            return self.complete
+        if not episode.complete:
+            return ()
+        if episode.season is None:
+            same = self.by_episodes.get(episode.episodes, ())
+            wildcard = ()
+        else:
+            same = self.by_season.get((episode.season, episode.episodes), ())
+            wildcard = self.by_season.get((None, episode.episodes), ())
+        if not wildcard and not self.unmarked:
+            return same
+        streams = [group for group in (same, wildcard, self.unmarked) if group]
+        return merge(*streams) if len(streams) > 1 else (streams[0] if streams else ())
+
+
+@lru_cache(maxsize=8192)
+def _title_ratio(left, right):
+    """Language variants share text scores, never parent bonuses or owners."""
+    if left == right:
+        return 1.0
+    return difflib.SequenceMatcher(None, left, right).ratio()
 
 
 def similarity(video: Path, subtitle: Path) -> float:
@@ -154,7 +275,7 @@ def similarity(video: Path, subtitle: Path) -> float:
     # Reject explicit coverage conflicts before text similarity can hide them.
     if _episode_conflict(video_ep, subtitle_ep):
         return 0.0
-    score = difflib.SequenceMatcher(None, video_clean, subtitle_clean).ratio()
+    score = _title_ratio(video_clean, subtitle_clean)
     if video_ep and subtitle_ep:
         if video_ep.season is not None and subtitle_ep.season is not None:
             score = max(score, 0.70)

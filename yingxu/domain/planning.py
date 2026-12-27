@@ -1,7 +1,7 @@
 """Pure target planning. Occupancy is supplied by the caller, never read here."""
 import os
 from pathlib import Path
-from .matching import (strip_language_tag, is_same_path, check_cancelled,
+from .matching import (EpisodeCandidates, strip_language_tag, is_same_path, check_cancelled,
                        similarity, MATCH_THRESHOLD, AUTO_APPLY_THRESHOLD)
 from .match_assessment import AssessmentIndex
 
@@ -21,12 +21,13 @@ def destination_for(video: Path, subtitle: Path, reserved: set[str], move_to_vid
     return candidate
 
 
-def build_plan(videos: list[Path], subtitles: list[Path], move_to_video: bool = False,
-               *, exists, should_stop=None, progress=None, assessment=None) -> list[dict]:
-    plan: list[dict] = []
-    available = set(range(len(subtitles)))
-    reserved_destinations: set[str] = set()
-    assessment = assessment or AssessmentIndex(videos,subtitles,should_stop)
+def primary_matches(videos, subtitles, assessment, should_stop=None, progress=None):
+    """Select sources only. Multi-language review allocates targets once, after seeding."""
+    candidates = EpisodeCandidates(subtitles, should_stop)
+    used = set()
+
+    def has_exact(indices):
+        return any(index not in used for index in indices)
 
     for position, video in enumerate(videos):
         check_cancelled(should_stop)
@@ -34,14 +35,35 @@ def build_plan(videos: list[Path], subtitles: list[Path], move_to_video: bool = 
             progress(position, len(videos))
         best_index = None
         best_score = MATCH_THRESHOLD
-        for index in sorted(available):
+        for index in candidates.best_candidates(video, has_exact, should_stop):
             check_cancelled(should_stop)
+            if index in used:
+                continue
             score = similarity(video, subtitles[index])
             if score > best_score:
                 best_score = score
                 best_index = index
-
+                if best_score == 1.0:
+                    break
         if best_index is None:
+            yield video, None, 0.0, False
+        else:
+            subtitle = subtitles[best_index]
+            used.add(best_index)
+            yield video, subtitle, best_score, not assessment.assess(video, subtitle).auto_eligible
+    check_cancelled(should_stop)
+    if progress:
+        progress(len(videos), len(videos))
+
+
+def build_plan(videos: list[Path], subtitles: list[Path], move_to_video: bool = False,
+               *, exists, should_stop=None, progress=None, assessment=None) -> list[dict]:
+    plan: list[dict] = []
+    reserved_destinations: set[str] = set()
+    assessment = assessment or AssessmentIndex(videos, subtitles, should_stop)
+    for video, subtitle, best_score, needs_review in primary_matches(
+            videos, subtitles, assessment, should_stop, progress):
+        if subtitle is None:
             plan.append({
                 "video": video,
                 "subtitle": None,
@@ -52,11 +74,8 @@ def build_plan(videos: list[Path], subtitles: list[Path], move_to_video: bool = 
             })
             continue
 
-        subtitle = subtitles[best_index]
-        available.remove(best_index)
         target = destination_for(video, subtitle, reserved_destinations, move_to_video, exists=exists)
         reserved_destinations.add(os.path.normcase(os.path.abspath(target)))
-        needs_review = not assessment.assess(video,subtitle).auto_eligible
         status = "需确认" if needs_review else "已符合" if is_same_path(subtitle, target) else "待整理"
         plan.append({
             "video": video,
@@ -67,7 +86,4 @@ def build_plan(videos: list[Path], subtitles: list[Path], move_to_video: bool = 
             "status": status,
             "error": "",
         })
-    check_cancelled(should_stop)
-    if progress:
-        progress(len(videos), len(videos))
     return plan

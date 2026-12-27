@@ -7,7 +7,7 @@ const easing='cubic-bezier(.2,.8,.24,1)';
 const running=new Set(),byNode=new WeakMap(),pending=new WeakSet(),timers=new WeakMap();
 
 export function animateOnce(node,frames,options={}){
-  if(!node?.isConnected||!node.animate||!motionAllowed()||document.documentElement.dataset.nativeHidden==='true')return;
+  if(document.hidden||!node?.isConnected||!node.animate||!motionAllowed()||document.documentElement.dataset.nativeHidden==='true')return;
   byNode.get(node)?.cancel();
   const a=node.animate(frames,{duration:225,easing,...options});
   byNode.set(node,a);running.add(a);
@@ -22,16 +22,19 @@ export function reveal(node,dx=0){
 // Animate only the first, visible rows following an explicit filter or page
 // change. Virtual scroll and progress updates must never restart this effect.
 export function revealRows(host,selector,dx=0){
-  if(!motionAllowed()||!host.isConnected||host.closest('[hidden]'))return;
-  const limit=host.getBoundingClientRect();
-  let index=0;
+  if(document.hidden||!motionAllowed()||!host.isConnected||host.closest('[hidden]'))return;
+  // Batch reads before starting animations to avoid forcing layout per row.
+  const limit=host.getBoundingClientRect(),visible=[];
   for(const row of host.querySelectorAll(selector)){
     const rect=row.getBoundingClientRect();
-    if(rect.top>limit.bottom||index>=7)break;
+    if(rect.top>limit.bottom)break;
     if(!rect.height||rect.bottom<limit.top)continue;
-    animateOnce(row,[{opacity:.5,translate:dx+'px '+(dx?0:6)+'px'},{opacity:1,translate:'0 0'}],
-      {delay:index++*20,duration:235,fill:'backwards'});
+    visible.push(row);
+    if(visible.length===7)break;
   }
+  visible.forEach((row,index)=>animateOnce(row,
+    [{opacity:.5,translate:dx+'px '+(dx?0:6)+'px'},{opacity:1,translate:'0 0'}],
+    {delay:index*20,duration:235,fill:'backwards'}));
 }
 
 function transient(node,key,value,time){

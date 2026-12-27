@@ -1,3 +1,4 @@
+import {cue} from './feedback-cues.js';
 import {el,button} from './icons.js';
 import {perform,reveal,invalid} from './interaction.js';
 
@@ -24,7 +25,7 @@ export function mountSync(host,{request,context,refresh}) {
     const controls=[...panel.querySelectorAll('button:enabled')].filter(b=>b!==previous&&b!==next);
     controls.forEach(b=>b.disabled=true);
     try{await perform(panel.contains(current)&&current.matches('button')?current:null,fn);if(body.textContent)reveal(body);}
-    catch(error){if(panel.isConnected)body.textContent=error.message;}
+    catch(error){if(panel.isConnected){body.textContent=error.message;cue('error');}}
     finally{
       busy=false;panel.removeAttribute('aria-busy');
       mode.disabled=offset.disabled=ref.disabled=encoding.disabled=track.disabled=false;
@@ -64,13 +65,14 @@ export function mountSync(host,{request,context,refresh}) {
   previous.onclick=()=>run(()=>{body.replaceChildren();return references(Math.max(0,refOffset-20));});next.onclick=()=>run(()=>{body.replaceChildren();return references(refOffset+20);});
   function show(value){
     if(!panel.isConnected)return;body.replaceChildren();
+    cue(value.artifactId?'preview':'review');
     if(!value.artifactId){body.append(el('p','subtle-text',value.reason||value.status));return;}
     body.append(el('p','',`${value.engine} · ${value.offsetMs>0?'+':''}${value.offsetMs} 毫秒 · 时间比例 ${value.scale.toFixed(6)}`),
       el('small','subtle-text',`${value.before.cueCount} 条字幕，首条 ${value.before.firstMs} → ${value.after.firstMs} 毫秒；${value.quality.reason}`));
     const label=el('label','needs-option'),ack=el('input');ack.type='checkbox';label.append(ack,document.createTextNode('保留原字幕，将新结果加入待确认审阅'));
     const stage=button('加入审阅','secondary',null,'check');stage.disabled=true;ack.onchange=()=>stage.disabled=!ack.checked;
-    stage.onclick=()=>run(async()=>{await request('sync.stage',{scanId:context.scanId,revision:context.revision,rowId:context.rowId,artifactId:value.artifactId,acknowledged:ack.checked});await refresh();});body.append(label,stage);
-    const discard=button('清除此未引用结果','subtle-button',null,'trash');discard.onclick=()=>run(async()=>{await request('sync.discard',{scanId:context.scanId,revision:context.revision,rowId:context.rowId,artifactId:value.artifactId,acknowledged:true});body.textContent='已清除未引用的处理缓存。';});body.append(discard);
+    stage.onclick=()=>run(async()=>{await request('sync.stage',{scanId:context.scanId,revision:context.revision,rowId:context.rowId,artifactId:value.artifactId,acknowledged:ack.checked});cue('match');await refresh();});body.append(label,stage);
+    const discard=button('清除此未引用结果','subtle-button',null,'trash');discard.onclick=()=>run(async()=>{await request('sync.discard',{scanId:context.scanId,revision:context.revision,rowId:context.rowId,artifactId:value.artifactId,acknowledged:true});cue('save');body.textContent='已清除未引用的处理缓存。';});body.append(discard);
   }
   create.onclick=()=>{
     let problem;

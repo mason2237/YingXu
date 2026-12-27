@@ -50,3 +50,32 @@ html[data-workspace-mode=local] .online-current {width:100%;justify-content:cent
 .subtitle-sync > input[type=number] { width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;background:var(--surface-soft);color:var(--ink);font:inherit;font-size:14px; }
 .subtitle-sync > input[type=number]:focus-visible { outline:2px solid var(--focus-line);outline-offset:2px; }
 .sync-result { overflow-wrap:anywhere;font-size:13px; }
+
+/* Folder sets use stable numbers in the toolbar, list and picker. */
+html body[data-page] .folder-toolbar{gap:10px}
+html body[data-page] .folder-toolbar :is(#open-folder-button,#add-folders-button){flex-shrink:0;padding-inline:11px}
+html body[data-page] .folder-toolbar #open-folder-button{width:39px}
+html body[data-page] .folder-toolbar #open-folder-button[data-multiple=true]{width:auto;gap:7px;color:var(--blue)}
+@media(max-width:970px){.folder-toolbar .manage-label{display:none}}
+html body[data-page] #add-folders-button[hidden]{display:none}
+.file-subtitle .source-folder{max-width:36%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px;line-height:18px;font-weight:560;color:var(--blue);background:var(--blue-tint);padding:0 6px;border-radius:5px;flex:none;font-variant-numeric:tabular-nums}
+#folders-dialog{width:min(680px,calc(100vw - 64px));max-height:min(670px,calc(100vh - 80px));border-radius:20px}
+#folders-dialog[open]{display:flex;flex-direction:column}
+#folders-dialog .dialog-heading{padding-bottom:8px}
+#folders-dialog .dialog-note{padding:0 28px 18px}
+.folder-list{margin:0 12px 15px;padding:0 6px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.folder-entry{display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:10px;min-height:58px}
+.folder-entry:has(:checked){background:var(--surface-soft)}
+.folder-entry + .folder-entry{margin-top:6px}
+.folder-entry label{display:flex;align-items:center;flex:1;gap:12px;padding:12px 0;min-height:58px;min-width:0;cursor:pointer}
+.folder-entry input{margin:0;width:17px;height:17px;flex:none;accent-color:var(--blue);cursor:pointer}
+.folder-entry-path{font-size:13px;line-height:1.55;overflow-wrap:anywhere;color:var(--secondary)}
+.folder-entry:has(:checked) .folder-entry-path{color:var(--ink)}
+.folder-number{color:var(--blue);font-weight:600;font-size:12px;font-variant-numeric:tabular-nums}
+#kept-folders{flex:1;font-variant-numeric:tabular-nums}
+#folders-dialog .dialog-footer{gap:10px}
+@media(max-width:1080px){
+  html body[data-page] .folder-toolbar{gap:7px}
+  html body[data-page] .folder-toolbar button{padding-inline:10px;white-space:nowrap}
+  html body[data-page] .folder-toolbar .toolbar-divider{margin:0}
+}

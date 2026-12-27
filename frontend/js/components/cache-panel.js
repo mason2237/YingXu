@@ -1,4 +1,5 @@
 import {button,el,iconNode} from './icons.js';
+import {cue} from './feedback-cues.js';
 import {bytes} from './transfer-selection.js';
 import {motionAllowed,enter} from './studio.js';
 import {perform,revealRows} from './interaction.js';
@@ -122,7 +123,7 @@ export function mountCache(adapter){
   async function commit(){
     if(working||!selected().length)return;
     if(!confirming){
-      confirming=true;update();status('');enter($('review'));$('back').focus();return;
+      confirming=true;update();status('');enter($('review'));cue('confirm');$('back').focus();return;
     }
     working=true;update();status('正在重新核对文件…');
     const tasks=[],params={acknowledged:true,ticket:localTicket,
@@ -140,7 +141,7 @@ export function mountCache(adapter){
     }
     const text='已清理 '+bytes(freed)+(skipped?'，跳过 '+skipped+' 项':'')+(failed?'。'+failed:'');
     await inspect(text,!!failed);
-    enter($('result'));$('close').focus();
+    enter($('result'));cue(failed?'error':'save');$('close').focus();
   }
   function back(){confirming=false;update();enter($('options'));$('clear').focus();}
   function open(focus=null){

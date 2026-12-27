@@ -1,3 +1,5 @@
+import {revealRenames} from './outcomes.js';
+import {cue} from './feedback-cues.js';
 import {WorkspaceDialogs} from './dialogs.js';
 import {el,iconNode,button,language,badge} from './icons.js';
 import {applyPrototypeMode} from './prototype-mode.js';
@@ -15,7 +17,14 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
     const bind = (id,run) => $(id).addEventListener('click',e => perform(e.currentTarget,run).catch(error => this.toast(error.message,{tone:'error'})));
     bind('preview-prev',()=>this.turnPreview(-1));
     bind('preview-next',()=>this.turnPreview(1));
-    $('preview-ack').addEventListener('change',() => this.syncExecution());
+    $('preview-ack').addEventListener('change',() => {
+      this.syncExecution();
+      const submit=$('execute-button');
+      if(!submit.disabled){
+        // Keep both hit targets still while the approval moves into the button.
+        animateOnce(submit,[{backgroundPosition:'100% 0'},{backgroundPosition:'0% 0'}],{duration:540});
+      }
+    });
     bind('execute-button',() => this.execute());
     bind('candidate-previous',() => this.candidatePage(this.candidateOffset-CANDIDATE_SIZE));
     bind('candidate-next',() => this.candidatePage(this.candidateOffset+CANDIDATE_SIZE));
@@ -148,7 +157,7 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
     this.previewLoading = true;this.plan = null;this.syncExecution();
     try {
       this.plan = await this.adapter.request('preview.create',this.store.params());this.page = 0;$('preview-ack').checked = false;
-      await this.renderPlan();this.modals.preview.open();this.feedback.workflow(3);revealRows($('preview-items'),'.preview-item');
+      await this.renderPlan();this.modals.preview.open();cue('preview',$('preview-title'));this.feedback.workflow(3);revealRows($('preview-items'),'.preview-item');
     } finally {this.previewLoading = false;this.syncExecution();}
   }
   async turnPreview(delta) {
@@ -195,7 +204,8 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
       if(item.message)source.append(el('small','',item.message));
       target.append(el('strong','',item.targetName),el('small','',item.targetPath));
       const label = labels[item.action] || ['未匹配','未匹配'],status = badge(label[0]);status.lastChild.textContent = label[1];
-      row.append(source,iconNode('arrow'),target,status);fragment.append(row);
+      if(item.action==='rename')row.dataset.change='true';
+      row.append(source,iconNode('arrow','preview-link'),target,status);fragment.append(row);
     }
     $('preview-items').replaceChildren(fragment);$('preview-items').scrollTop = 0;
     const pages = Math.max(1,Math.ceil(plan.itemCount/PAGE_SIZE));
@@ -214,6 +224,8 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
         snapshotId:plan.snapshotId,confirmationToken:plan.confirmationToken,acknowledged:$('preview-ack').checked});
       plan.canExecute = false;await this.modals.preview.close();
       const result = await this.adapter.waitJob(started.jobId);await this.store.refresh(true);await this.showResult(result.batchId);
+      const alert=this.record.errors||this.record.historyError?'error':this.record.cancelled||this.record.issue?'review':null;
+      cue(alert||(operation==='undo'?'undo':'finish'),$('history-content').querySelector('.result-counts strong'));
     } catch (error) {
       plan.canExecute = false;this.toast(`${error.message} 请重新核对预览后操作。`,{tone:'error'});
       try {if (!this.store.busy) await this.store.refresh(true);} catch { /* A later explicit scan can restore the view. */ }
@@ -237,7 +249,7 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
       $('history-content').replaceChildren(empty);$('history-warning').hidden=true;
       $('history-page').textContent='0 条记录';this.syncRecordControls();
     }
-    this.modals.history.open();
+    this.modals.history.open();cue('open');
     revealRows($('history-content'),'.history-item');
   }
   async operationPreview(action) {
@@ -247,12 +259,16 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
       this.plan=await this.adapter.request(action,{runId:this.record.recordId});this.page=0;$('preview-ack').checked=false;
       await this.renderPlan();
       if(!$('history-dialog').open)return;
-      await this.modals.history.close();this.modals.preview.open();revealRows($('preview-items'),'.preview-item');
+      await this.modals.history.close();this.modals.preview.open();cue('preview',$('preview-title'));revealRows($('preview-items'),'.preview-item');
     } finally {this.previewLoading=false;this.syncExecution();}
   }
   async showResult(batchId) {
     const record = await this.adapter.request('result.get',{batchId,offset:0,limit:PAGE_SIZE});
     this.updateRecords([record]);this.historyPage = 0;this.record = record;this.renderRecord();this.modals.history.open();
+    requestAnimationFrame(()=>{
+      if(this.record===record&&this.historyPage===0&&$('history-dialog').open)
+        revealRenames($('history-content'));
+    });
   }
   async recordPage(page,identifier = this.record?.recordId) {
     if (this.historyLoading || !identifier) return;

@@ -58,3 +58,42 @@ html[data-reduced=true] .toast [data-notice-timer] {display:none;}
 @media(prefers-reduced-motion:reduce) {.loading-indeterminate > span {animation:none;transform:translateX(90%);}.toast [data-notice-timer] {display:none;}}
 @media(max-width:960px) {.toast[popover] {bottom:76px;max-width:calc(100vw - 36px);}.inspector-dialog {width:352px;}}
 @media(max-height:720px) {.loading-state {padding:12px;}.loading-symbol {display:none;}#loading-progress {margin-top:10px;}}
+
+/* A small film gate appears only during the actual scan. */
+#loading-state[data-job=scan] .loading-symbol{
+  position:relative;isolation:isolate;overflow:hidden;width:64px;height:50px;border-radius:13px;
+  background:linear-gradient(140deg,var(--blue-tint),color-mix(in srgb,var(--blue) 19%,var(--surface)));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 22%,transparent)
+}
+#loading-state[data-job=scan] .loading-symbol::before{
+  content:'';position:absolute;inset:5px 9px;z-index:-1;opacity:.53;
+  background:repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 8px) top left/100% 2px no-repeat,
+             repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 8px) bottom left/100% 2px no-repeat
+}
+#loading-state[data-job=scan] .loading-symbol svg{width:25px;height:25px}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+  html:not([data-reduced=true]) #loading-state[data-job=scan]:not([hidden]) .loading-symbol::after{
+    content:'';pointer-events:none;position:absolute;top:2px;bottom:2px;left:0;width:26px;
+    background:linear-gradient(90deg,transparent,#72d5ff54 78%,#85edffed 82%,#c9faff 87%,transparent 90%);
+    animation:film-read 1.55s cubic-bezier(.36,.11,.31,1) infinite
+  }
+  html:not([data-reduced=true]) #preview-dialog[open] .preview-item[data-change=true]:nth-child(-n+6) .preview-link svg{
+    animation:link-target .43s .12s var(--fx-ease) backwards
+  }
+  html:not([data-reduced=true]) #preview-dialog[open] .preview-item[data-change=true]:nth-child(2) .preview-link svg{animation-delay:.18s}
+  html:not([data-reduced=true]) #preview-dialog[open] .preview-item[data-change=true]:nth-child(3) .preview-link svg{animation-delay:.24s}
+  html:not([data-reduced=true]) #preview-dialog[open] .preview-item[data-change=true]:nth-child(n+4):nth-child(-n+6) .preview-link svg{animation-delay:.30s}
+  html[data-interactions] body[data-page] #preview-dialog #execute-button[data-status=ready]:enabled{
+    background-image:linear-gradient(120deg,#416efe 0%,#365fea 27%,#555def 40%,#6097ff 48%,#6097ff 52%,#416efe 60%,#365fea 87%,#555def 100%)!important;
+    background-size:250% 100%!important
+  }
+}
+@keyframes film-read{
+  0%{transform:translateX(-25px);opacity:0}15%,70%{opacity:1}
+  87%,100%{transform:translateX(64px);opacity:0}
+}
+@keyframes link-target{
+  from{opacity:.25;transform:translateX(-6px)}
+  65%{opacity:1;transform:translateX(2px)}
+  to{transform:translateX(0)}
+}

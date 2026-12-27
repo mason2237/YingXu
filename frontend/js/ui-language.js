@@ -55,6 +55,11 @@ function caption(s){
   if((m=s.match(/^第 (\d+) \/ (\d+) 页$/)))return 'Page '+m[1]+' / '+m[2];
   if((m=s.match(/^继续上次 (\d+) 项下载队列$/)))return 'Resume queue ('+m[1]+')';
   if((m=s.match(/^已下载 (\d+) 份$/)))return m[1]+' downloaded';
+  if((m=s.match(/^匹配 (S\d+E\d+)$/)))return 'Match '+m[1];
+  if((m=s.match(/^(\d+) 集$/)))return m[1]+(m[1]==='1'?' episode':' episodes');
+  if((m=s.match(/^已按季集匹配 (\d+) 集，请核对后确认。$/)))return 'Episodes matched: '+m[1]+'. Review before applying.';
+  if((m=s.match(/^可选 (\d+) 份已下载字幕$/)))return 'Available downloads: '+m[1];
+  if((m=s.match(/^暂存中有 (\d+) 份候选，请核对片源和时间轴$/)))return 'Inbox candidates: '+m[1]+'. Check the release and timing.';
   if((m=s.match(/^候选 (\d+)$/)))return 'Candidate '+m[1];
   if((m=s.match(/^有 (\d+) 个文件任务待核对；不会自动继续。$/)))return m[1]+' file tasks need review. Resume them manually.';
   if((m=s.match(/^上次有 (\d+) 个字幕查找中断，未自动重试。请重新查找。$/)))return 'Interrupted searches: '+m[1]+'. Search again when ready.';

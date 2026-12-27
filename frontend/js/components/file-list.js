@@ -106,7 +106,7 @@ export class VirtualFileList {
         row.subtitles.forEach(sub => subtitle.append(language(sub.language)));
         const count = row.matchCount ?? row.subtitles.length;
         subtitle.append(el('span', 'subtitle-summary', count > 1 ? `${count} 份字幕 · 多语言匹配` : row.subtitles[0].name));
-      } else subtitle.append(el('span', 'subtitle-summary', '尚未关联字幕'));
+      } else subtitle.append(el('span', 'subtitle-summary', row.importedCandidateCount?'已有下载，点「选择外挂字幕」核对':'尚未关联字幕'));
       names.append(title, subtitle); copy.append(iconNode('video', 'file-icon'), names);
       const score = el('div', 'match-score'); score.setAttribute('role', 'gridcell');
       if (row.embeddedSatisfied) {score.textContent = '语言符合';score.title = '已有内嵌字幕，可在匹配详情中另选外挂字幕';}

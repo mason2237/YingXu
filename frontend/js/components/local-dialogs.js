@@ -102,18 +102,27 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
     if(row!==this.candidateRow||row!==this.store.details)return;
     const direction=offset>this.candidateOffset?12:-12;
     this.candidateOffset = response.offset;this.candidateTotal = response.total;
+    $('candidate-dialog').dataset.single=String(response.total===1);
     $('candidate-video').textContent = row.video.name;$('candidate-list').replaceChildren();
     for (const candidate of response.rows) {
-      const card = el('article',`candidate-card${candidate.recommended ? ' recommended' : ''}`);card.dataset.candidateId = candidate.subtitleId;
+      const preferred=candidate.recommended||candidate.sameEpisode;
+      const card = el('article',`candidate-card${preferred ? ' recommended' : ''}`);card.dataset.candidateId = candidate.subtitleId;
       const header = el('header');header.append(language(candidate.variantLabel || candidate.language),el('span','',candidate.recommended ? '优先核对' : `候选 ${candidate.rank+1}`));
+      if(candidate.sameEpisode){
+        header.replaceChildren(language(candidate.episode),el('span','','下载暂存 · 同剧同集'));
+        if(candidate.variantLabel&&candidate.language!=='未标记')header.prepend(language(candidate.variantLabel));
+      }
       const score=Math.round(candidate.score*100);
       const metric=el('div','candidate-score'),bar=el('div','match-track'),fill=el('i');
       fill.style.width=Math.max(0,Math.min(100,score))+'%';bar.append(fill);
       metric.append(el('strong','',score+' 分'),bar,el('small','',candidate.episode||'未识别集数'));
       metric.title='文件名匹配分，不代表匹配概率';
-      card.append(header,el('h3','',candidate.name),metric,el('p','candidate-reason',candidate.reason));
+      card.append(header,el('h3','',candidate.name));
+      if(!candidate.sameEpisode)card.append(metric);
+      card.append(el('p','candidate-reason',candidate.reason));
       const location=el('details','path-details');
       location.append(el('summary','',candidate.imported?'评分依据与暂存位置':'评分依据与文件位置'));
+      if(candidate.sameEpisode)location.append(metric);
       if (candidate.assessment) {
         const evidence=el('ul','basis-list');
         for (const text of [...candidate.assessment.evidence,...candidate.assessment.missing,...candidate.assessment.whyReview]) evidence.append(el('li','',text));
@@ -126,7 +135,7 @@ export class LocalWorkspaceDialogs extends WorkspaceDialogs {
       const sameVariant = sub => sub.variantKey && candidate.variantKey ? sub.variantKey === candidate.variantKey : sub.language === candidate.language;
       card.append(location);
       const same=row.subtitles.some(sub=>sub.subtitleId===candidate.subtitleId);
-      const assign = button(candidate.disabled ? (same?'已关联':'暂不可选') : row.subtitles.some(sameVariant) ? '替换相同语言与用途' : '使用这份字幕',candidate.recommended&&!candidate.disabled ? 'primary' : 'secondary',() => perform(assign,async () => {
+      const assign = button(candidate.disabled ? (same?'已关联':'暂不可选') : row.subtitles.some(sameVariant) ? '替换相同语言与用途' : '使用这份字幕',preferred&&!candidate.disabled ? 'primary' : 'secondary',() => perform(assign,async () => {
         if (this.store.busy) return;assign.disabled = true;
         try {
           if (this.store.selectedId !== row.rowId) throw new Error('选择已变化，请重新打开候选字幕。');

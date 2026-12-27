@@ -9,6 +9,7 @@ from ..domain.review import MAX_FOLDERS, REVIEW_MODEL, ReviewPlan, ReviewRow, Re
 from ..domain.match_assessment import POLICY_VERSION
 from ..domain.subtitle_policy import DEFAULT_POLICY, VERSION as NEEDS_VERSION, SubtitlePolicy
 from ..domain.media_identity import imdb
+from ..domain.media import refresh_embedded
 from ..ports.checkpoint import CheckpointStore
 from .reviewing import ReviewData
 
@@ -52,7 +53,7 @@ class Drafts:
                          'matches':[{'source':str(match.source),'score':match.score,'manual':match.manual,
                                      'confirmed':match.confirmed,'needsReview':match.needs_review} for match in row.matches]} for row in review.rows]}
 
-    def restore(self, value, register, stop=lambda:False, *, recognition=None, subtitle_policy=None):
+    def restore(self, value, register, stop=lambda:False, *, recognition=None, subtitle_policy=None, inbox=None):
         model = value.get('reviewModel')
         if model not in (None, REVIEW_MODEL):
             raise ProtocolError('UNSUPPORTED_CHECKPOINT','草稿识别模型版本不受支持，已保留原数据。')
@@ -127,11 +128,15 @@ class Drafts:
                     raise ProtocolError('CORRUPT_CHECKPOINT','草稿匹配不属于字幕清单。')
                 matches.append(ReviewMatch(Path(match['source']),score=match['score'],manual=match['manual'],
                     confirmed=False if migrated else match['confirmed'],needs_review=migrated or match.get('needsReview',False)))
-            review.rows.append(ReviewRow(Path(row['video']),matches,row['skipped'],row['embedded'],row['embeddedIgnored']))
+            check_cancelled(stop)
+            embedded = refresh_embedded(row['embedded'], value['embeddedOptions'])
+            review.rows.append(ReviewRow(Path(row['video']),matches,row['skipped'],embedded,row['embeddedIgnored']))
         assigned=[path_key(match.source) for row in review.rows for match in row.matches]
         if len(set(assigned))!=len(assigned):
             raise ProtocolError('CORRUPT_CHECKPOINT','草稿存在重复分配的字幕。')
         review._replan(stop)
+        if inbox:
+            review.inbox = inbox(review, stop, restoring=True)
         review.reindex(stop)
         if len(folders) > 1 and any(review.scope(match.source) not in (None, review.scope(row.video))
                                     for row in review.rows for match in row.matches):

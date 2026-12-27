@@ -357,7 +357,8 @@ function downloadCommand(text,glyph,callback,style=''){
 }
 async function downloads(page=downloadOffset){
   const ticket=++downloadTicket;
-  const result=await call('online.downloads',{offset:page,limit:5});
+  const rowId=currentTask()?.rowId;
+  const result=await call('online.downloads',{offset:page,limit:5,...(rowId?{rowId}:{})});
   if(ticket!==downloadTicket)return;
   if(rechecking)result.rows=result.rows.map(row=>row.artifactId===rechecking&&row.status==='interrupted'?
     {...row,status:'preparing',canRecheck:false,canResume:false}:row);
@@ -372,6 +373,10 @@ async function downloads(page=downloadOffset){
     const card=el('article','candidate');
     const description=[row.videoName,row.imported?'已加入工作台':row.canRecheck?'已下载，检查未完成':state[row.status],row.status==='interrupted'?row.message:''].filter(Boolean).join(' · ');
     card.append(el('p','',row.name),el('small','',description));
+    if(row.seasonPack&&row.episodeCount){
+      const episodes=row.episodes.join(' / ')+(row.episodeCount>row.episodes.length?' …':'');
+      card.append(el('small','match-help','本次扫描可用 · '+episodes));
+    }
     if(row.canRecheck){
       card.append(el('small','','原文件已下载，重新检查无需联网。'));
       card.append(downloadCommand('重新检查缓存','refresh',control=>
@@ -380,15 +385,17 @@ async function downloads(page=downloadOffset){
     if(row.status==='ready'&&row.fileCount){
       const task=currentTask();
       if(row.target&&(!task||row.target.rowId===task.rowId)){
-        const match=downloadCommand(task?'匹配到当前视频':'匹配到原视频','pair',control=>{
+        const caption=row.seasonPack?(row.episodeCount===1?'匹配 '+row.episodes[0]:'按季集匹配 · '+row.episodeCount+' 集')
+          :task?'匹配到当前视频':'匹配到原视频';
+        const match=downloadCommand(caption,'pair',control=>{
           if((task?.taskId||null)!==selected){notice('已切换视频，请重新选择字幕。');return;}
           return run(control,'online.match',{...params,...row.target,...(task?{taskId:task.taskId}:{})},
             '正在核对视频和字幕…');
         },'primary match-download');
-        match.title='匹配到 '+row.videoName+'，确认整理前不会写入文件';
+        match.title=row.seasonPack?'按剧名和季集加入候选，保留已有字幕，核对后再整理。':'匹配到 '+row.videoName+'，确认整理前不会写入文件';
         card.append(match);
       }else if(row.target&&task)card.append(el('small','match-help','切换到上方对应的视频后可直接匹配。'));
-      else if(!row.target)card.append(el('small','match-help','请先在工作台扫描原视频所在的目录。'));
+      else if(!row.target)card.append(el('small','match-help',row.seasonPack?'当前未找到对应的可用集数，请检查已扫描的视频和暂存字幕。':'请先在工作台扫描原视频所在的目录。'));
       const expanded=expandedQuality.has(artifactId);
       const show=button(expanded?'收起字幕检查':'查看字幕检查结果','',()=>perform(show,async()=>{
         if(expanded)expandedQuality.delete(artifactId);else expandedQuality.add(artifactId);
@@ -439,6 +446,7 @@ async function qualityFiles(host,row,offset){
     host.replaceChildren();
     for(const file of page.entries){const title=document.createElement('p');title.textContent=file.name;
     const summary=document.createElement('small');
+    if(file.available===false){summary.textContent='已移出暂存或文件发生变化';host.append(title,summary);continue;}
     summary.textContent=file.quality?.status==='unsupported'&&file.quality.format==='sup'?
       'SUP 是图形字幕，可以匹配。请在播放器中核对画面和时间轴。':
       file.quality?.status==='clean'?'已完成轻量检查；仍需核对影视版本与时间轴':'存在问题或尚未完整检查，请展开核对';

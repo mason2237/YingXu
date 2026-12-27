@@ -11,6 +11,7 @@ from ..domain.review import MAX_FOLDERS, folder_captions, path_key
 from ..ports.tasks import TaskRunner
 from ..ports.workspace import Filesystem, HistoryReader, MediaInspector, Previewer, Settings
 from .scanning import scan
+from .subtitle_packs import checked_choice, inbox_choices, verify_episodes
 from .executing import Execution
 from .subtitle_needs import SubtitleNeeds
 from .media_identity import MediaIdentity
@@ -261,6 +262,10 @@ class Workspace:
         self.emit('job.started')
         return {'jobId': identifier}
 
+    def inbox(self, review, stop, *, only=None, restoring=False):
+        downloads = self.discovery.downloads if self.discovery else None
+        return inbox_choices(review, downloads.artifacts, stop, only=only, restoring=restoring) if downloads else {}
+
     def start_scan(self, params):
         self.require_idle()
         if not self.folder or params['folderId'] != self.folder_id:
@@ -283,7 +288,7 @@ class Workspace:
             return {'scanId': data.scan_id, 'summary': self.summary()}
         def work(worker):
             data = scan(root, mark, options, embedded, revision, self.register, self.fs, self.inspector,
-                        worker, self.recognition, folders=self.folders)
+                        worker, self.recognition, folders=self.folders, inbox=self.inbox)
             return data, self.draft_capture(data,worker.stop.is_set,fresh=True)
         return self.launch('scan', work, complete, '正在读取视频与字幕…')
 
@@ -313,6 +318,7 @@ class Workspace:
                 return self.execution.issue(snapshot, session, 'execute')
             return self.preview_info()
         def freeze(worker):
+            verify_episodes(self, data.review, worker.stop.is_set)
             self.needs.verify_staged(data,worker)
             snapshot = self.previewer.freeze(data.review)
             if not self.execution:
@@ -335,7 +341,8 @@ class Workspace:
 
     def restore_draft(self, saved):
         def work(worker):
-            try: return self.drafts.restore(saved,self.register,worker.stop.is_set,recognition=self.recognition,subtitle_policy=self.needs.policy.dto()), None
+            try: return self.drafts.restore(saved,self.register,worker.stop.is_set,recognition=self.recognition,
+                                          subtitle_policy=self.needs.policy.dto(),inbox=self.inbox), None
             except (OSError, ValueError, ProtocolError) as error: return None,str(error)[:200]
         def complete(value):
             restored,error = value
@@ -515,18 +522,29 @@ class Workspace:
             if action == 'review.detailPage':
                 return data.detail_page(index, params['section'], params.get('offset', 0), params.get('limit', 20))
             if action == 'review.candidates':
-                return self.launch('candidates', lambda worker: data.candidates(index, params.get('offset', 0), params.get('limit', 6), params.get('artifactId')),
-                                   lambda value: value, '正在比较候选…')
+                def candidates(worker):
+                    # Include downloads completed after this scan, without mutating the plan.
+                    inbox = self.inbox(data.review, worker.stop.is_set, only=index).get(index)
+                    return data.candidates(index, params.get('offset', 0), params.get('limit', 6),
+                                           params.get('artifactId'), inbox=inbox)
+                return self.launch('candidates', candidates, lambda value: value, '正在比较候选…')
             self.invalidate_preview()
             self.invalidate_online()
             def complete(result):
-                value,draft = result
+                value, draft, cached = result
+                if cached:
+                    self.discovery.downloads.artifacts.update(cached[1]['artifactId'], imported=True,
+                        message='已加入工作台，确认整理后才会写入。')
                 self.draft_publish(draft)
                 self.data, self.revision = value, value.revision
                 return {'revision': value.revision}
             def work(worker):
-                value = data.updated(action,params)
-                return value,self.draft_capture(value,worker.stop.is_set)
+                cached = None
+                if (action == 'review.assign' and params['subtitleId'] not in data.subtitle_ids
+                        and self.discovery and self.discovery.downloads):
+                    cached = checked_choice(self, data, index, params['subtitleId'], worker.stop.is_set)
+                value = data.updated(action, params, cached=cached)
+                return value, self.draft_capture(value, worker.stop.is_set), cached
             return self.launch('review',work,complete,'正在更新匹配…')
         if action == 'job.result':
             if params['jobId'] not in self.results:

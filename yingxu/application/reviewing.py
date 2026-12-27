@@ -10,6 +10,7 @@ from ..domain.review import ReviewPlan, language_of, path_key
 from ..domain.errors import ProtocolError
 from ..domain.subtitle_variants import variant_of
 from ..domain.match_assessment import POLICY_VERSION
+from ..domain.releases import parse_release
 from .recognition import Recognition
 
 
@@ -62,7 +63,8 @@ class ReviewData:
                 upgrade=self.review.upgrades.get(path_key(match.source))
                 if upgrade:
                     subtitles[-1]['preservedOriginal']=Path(upgrade['original']).name
-            imported_count = imported_counts[index]
+            imported_count = imported_counts[index] + sum(
+                path_key(path) not in self.review.imported for path in self.review.inbox.get(index, ()))
             # Populate the initial page immediately. Large scans need only
             # display summaries until the user inspects another row.
             basis = self._basis(row, imported_count) if index < 20 else None
@@ -122,7 +124,7 @@ class ReviewData:
             if upgrade:=self.review.upgrades.get(path_key(match.source)):
                 basis.append(f"升级候选待审阅 · 保留原字幕 {Path(upgrade['original']).name}；新文件单独命名，不覆盖，仍需最终预览确认")
         if imported_count:
-            basis.append(f"已导入 {imported_count} 份字幕候选，请核对片源和时间轴")
+            basis.append(f"暂存中有 {imported_count} 份候选，请核对片源和时间轴")
             basis.append("导入字幕确认整理后放入视频目录，原始下载包保留在暂存区")
         return basis
 
@@ -170,20 +172,23 @@ class ReviewData:
             result["ids"] = [row["rowId"] for row in rows]
         return result
 
-    def candidates(self, index, offset=0, limit=50, artifact_id=None):
+    def candidates(self, index, offset=0, limit=50, artifact_id=None, *, inbox=None):
         row = self.review.rows[index]
         rows = []
+        inbox = inbox or {}
+        def source(path):
+            return self.review.imported.get(path_key(path)) or inbox.get(path)
         # Keep one ordering, not an N x N matrix. Rebuild on any review mutation.
-        cache_key = (self.revision, index, artifact_id)
+        cache_key = (self.revision, index, artifact_id, tuple(inbox))
         if not self._candidate_page or self._candidate_page[0] != cache_key:
-            candidates = self.review.candidates(index)
+            candidates = self.review.candidates(index, inbox)
             if artifact_id is not None:
                 candidates = [item for item in candidates
-                              if (info := self.review.imported.get(path_key(item[0])))
+                              if (info := source(item[0]))
                               and info.get('artifactId') == artifact_id and info.get('rowIndex') == index]
-            if self.review.imported:
+            if self.review.imported or inbox:
                 candidates.sort(key=lambda item: (0, -item[1], item[0].name.casefold())
-                    if self.review.imported.get(path_key(item[0]), {}).get("rowIndex") == index else (1, 0, ""))
+                    if (source(item[0]) or {}).get("rowIndex") == index else (1, 0, ""))
             self._candidate_page = (cache_key, candidates)
         candidates = self._candidate_page[1]
         for rank, (path, score, owner, language) in enumerate(candidates[offset:offset+limit], offset):
@@ -193,17 +198,23 @@ class ReviewData:
             current = any(match.source == path for match in row.matches)
             other = owner is not None and owner != index
             reason = "已关联其他视频，请先移除原关联" if other else "当前已关联" if current else '；'.join(assessment.why_review) or "名称与已知版本信息符合，请核对字幕内容"
-            imported = self.review.imported.get(path_key(path))
+            imported = source(path)
+            same_episode = bool(imported and imported.get('operation') == 'episode')
             if imported and not other and not current:
                 reason = "在线导入 · " + ("搜索此视频时下载；" if imported["rowIndex"] == index else "来自其他视频搜索；") + "请核对实际文件、集数和片源"
                 if imported.get('operation')=='transfer':
                     reason = '下载中心 · 请核对剧集、版本与时间轴'
+                if same_episode:
+                    video_source = parse_release(row.video.name).source
+                    subtitle_source = parse_release(path.name).source
+                    reason = ('视频与字幕的片源不同，使用前请核对时间轴。' if video_source and subtitle_source and video_source != subtitle_source
+                              else '剧名、季号和集号一致，请核对字幕时间轴。')
             rows.append({"subtitleId":self.register(path), "name":path.name, "displayPath":str(path),
                 "variantKey":variant.key, "variantLabel":variant.label,
                 "assessment":assessment.dto(),
                 "language":language, "score":score, "episode":episode(path), "conflict":conflict,
                 "reason":reason, "disabled":other or current, "recommended":rank == 0 and assessment.auto_eligible, "rank":rank,
-                "imported":bool(imported)})
+                "imported":bool(imported), "sameEpisode":same_episode})
         return {"rows":rows,"total":len(candidates),"offset":offset,"limit":limit}
 
     def mutate(self, action, params, *, affected=None):
@@ -225,10 +236,13 @@ class ReviewData:
         self.revision += 1; self.rebuild(affected)
         return self
 
-    def updated(self, action, params):
+    def updated(self, action, params, *, cached=None):
         # A failed replan must not partially mutate the version still on screen.
         index = self.index(params["rowId"])
         local = action in {"review.skip", "review.confirm"}
         updated = copy(self)
         updated.review = self.review.fork(index if local else None)
+        if cached:
+            updated.review.add_imports([cached], suggest=False)
+            updated.subtitle_ids = {**self.subtitle_ids, self.register(cached[0]): cached[0]}
         return updated.mutate(action, params, affected=[index] if local else None)

@@ -1,10 +1,14 @@
-# 映序 YingXu 1.2.1
+# 映序 YingXu 1.2.2
 
 Windows x64 · 免安装 · 未签名
 
 ## 简体中文
 
-先退出旧版，再将 `YingXu-1.2.1-windows-x64.zip` 完整解压到一个新文件夹，运行 `YingXu.exe`。保留旧版和配置备份。1.2.1 沿用之前的本地设置、暂存字幕和审阅草稿。1.1.1 及更早版本无法管理多目录草稿。
+- **内嵌字幕**　修复 Mandarin、Cantonese 等中文轨被判成其他语言的问题，恢复旧草稿时也会重新核对。
+- **整季字幕**　支持按剧名和季集在已选目录中匹配。使用其中一集后，其余已验证的字幕仍可在「选择外挂字幕」中直接找到。
+- **暂存列表**　「缓存」中可以按片名查看已下载字幕。遇到多版本、片源差异或已有匹配时，请先核对再整理。
+
+先退出旧版，再将 `YingXu-1.2.2-windows-x64.zip` 完整解压到一个新文件夹，运行 `YingXu.exe`。保留旧版和配置备份。1.2.2 沿用之前的本地设置、暂存字幕和审阅草稿。1.1.1 及更早版本无法管理多目录草稿。
 
 - **软件更新**　右上角「更新」可手动检查或跳过当前发布。从本版起，默认每天检查一次正式版，后台自动下载默认关闭。安装前需要确认重启，会校验下载内容并保留原程序。若新版在首次加载前退出，尝试回退并跳过该版本。
 - **主题**　五种预设色、自定义色、磨砂和柔光。新增改名过渡、下载完成提示和自动、精致、轻量三种特效模式。
@@ -18,6 +22,10 @@ Windows x64 · 免安装 · 未签名
 在线查找会向所选网站发送搜索词。请仅下载有权使用的内容。
 
 ## English
+
+- Recognize Mandarin and Cantonese tracks, including script tags, and reassess saved drafts.
+- Match season packs by title, season and episode across selected folders. Previously used episodes do not block the remaining files.
+- Use **Browse downloaded subtitles** in the cache panel, or pick the episode directly in the workspace. Check timing before applying a different release.
 
 Close earlier versions. Extract the entire ZIP into a new folder and launch `YingXu.exe`. Keep your old folder and a backup of your local profile. This unsigned Windows x64 build shares settings, cached subtitles and single-folder drafts with 1.1.1. Versions through 1.1.1 cannot manage multi-folder drafts.
 

@@ -9,6 +9,7 @@ from .matching import (AUTO_APPLY_THRESHOLD, MATCH_THRESHOLD, EpisodeCandidates,
 from .planning import primary_matches, destination_for
 from .subtitle_variants import VERSION as REVIEW_MODEL, variant_of
 from .match_assessment import AssessmentIndex
+from .episode_packs import EpisodeIndex
 
 
 MAX_FOLDERS = 128
@@ -64,6 +65,9 @@ class ReviewPlan:
         self.move = move
         # Only explicitly imported cache files use the video directory when move=False.
         self.imported = {}
+        # Opportunistic suggestions are not part of the draft or a file operation.
+        self.inbox = {}
+        self._episodes = None
         # Suggestions stage a new association, while the original file stays untouched.
         self.upgrades = {}
         self.identities = {}
@@ -99,6 +103,16 @@ class ReviewPlan:
 
     def scope(self, path):
         return self.scopes.get(path, 0)
+
+    @property
+    def episodes(self):
+        if self._episodes is None:
+            self._episodes = EpisodeIndex(self.videos)
+        return self._episodes
+
+    def candidate_for(self, index, path):
+        info = self.imported.get(path_key(path))
+        return not info or info.get('operation') != 'episode' or info['rowIndex'] == index
 
     def subtitles_for(self, video, *, manual=False):
         if not self.scopes:
@@ -219,13 +233,17 @@ class ReviewPlan:
         self._replan()
         return assigned
 
-    def candidates(self, index: int):
+    def candidates(self, index: int, extra=()):
         row = self.rows[index]
+        choices = [sub for sub in self.subtitles_for(row.video, manual=True)
+                   if not self.imported or self.candidate_for(index, sub)]
+        choices.extend(extra)
         return sorted(((sub, similarity(row.video, sub), self.owner(sub), language_of(sub))
-                       for sub in self.subtitles_for(row.video, manual=True)), key=lambda item: (-item[1], str(item[0]).casefold()))
+                       for sub in choices), key=lambda item: (-item[1], str(item[0]).casefold()))
 
     def assign(self, index: int, subtitle: Path, replace: Path | None = None):
-        if index < 0 or index >= len(self.rows) or subtitle not in self.subtitles_for(self.rows[index].video, manual=True):
+        if (index < 0 or index >= len(self.rows) or not self.candidate_for(index, subtitle)
+                or subtitle not in self.subtitles_for(self.rows[index].video, manual=True)):
             raise ValueError("字幕不属于当前扫描结果")
         owner = self.owner(subtitle)
         if owner is not None and owner != index:

@@ -11,16 +11,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mason2237/YingXu/releases/download/v1.2.1/YingXu-1.2.1-windows-x64.zip"><strong>Download for Windows · 1.2.1</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.2.1">Release notes</a>
-  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.2.1/YingXu-1.2.1-SHA256.txt">SHA-256</a>
+  <a href="https://github.com/mason2237/YingXu/releases/download/v1.2.2/YingXu-1.2.2-windows-x64.zip"><strong>Download for Windows · 1.2.2</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/tag/v1.2.2">Release notes</a>
+  &nbsp; · &nbsp; <a href="https://github.com/mason2237/YingXu/releases/download/v1.2.2/YingXu-1.2.2-SHA256.txt">SHA-256</a>
 </p>
 
 <p align="center">Windows 11 x64 · English / 简体中文 · Portable · Extract the entire archive and run <code>YingXu.exe</code></p>
 
+> **New in 1.2.2**　YingXu now recognizes more embedded Chinese subtitle tracks, including those labeled Mandarin and Cantonese. It suggests matches from season packs by show, season and episode. Open **Choose external subtitle** to review cached subtitles for the current episode before applying changes.
+>
 > **New in 1.2.1**　Select multiple folders with Ctrl or Shift, or drop them into the workspace together. Each folder is matched independently. **Find duplicate files** compares subtitles and videos across folders without changing them. In the preview, review the paths and tick the box beside **Apply changes**.
 >
-> **Software update**　To upgrade from an earlier version, close it and extract the entire ZIP to a new folder. Starting with 1.2.1, YingXu checks for stable releases once a day by default. Background downloads are optional. Installation requires confirmation and keeps a backup. Open **Appearance & motion** to customize glass effects or audition three sound packs.
+> **Software update**　On 1.2.1, check for updates in the top right, download the update and confirm the restart. On older versions, close YingXu and extract the entire ZIP to a new folder. Starting with 1.2.1, YingXu checks for stable releases once a day by default. Background downloads are optional. Installation requires confirmation and keeps a backup. Open **Appearance & motion** to customize glass effects or audition three sound packs.
 
 YingXu is a Windows video downloader and subtitle manager. Open a cloud share, magnet link or torrent in **Downloads** (下载中心), or drag a folder into the **Subtitle Workspace** (字幕工作台) to see which episodes still need subtitles. The screenshots show the Chinese interface in version 1.0.0.
 
@@ -97,9 +99,9 @@ YingXu remembers the download folder, automatic scanning, subtitle preferences a
 
 ## Before you start
 
-- **Upgrades** — Close the previous version and extract the new build into a separate folder. Version 1.2.1 reuses settings, cached subtitles and drafts from 1.2.0, 1.1.1, 1.1.0, 1.0.0, 0.13.0-rc.5 and 0.13.0-rc.6. Keep a backup.
+- **Upgrades** — Version 1.2.2 reuses settings, cached subtitles and drafts from 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.0, 0.13.0-rc.5 and 0.13.0-rc.6. Keep a backup.
 - **Privacy** — Local organization runs on your computer. Online searches send your query to the selected website. BitTorrent peers may see your public IP address. Additional public trackers and piece uploads are off by default. Only download content you have permission to use.
-- **Limitations** — A filename match cannot guarantee synchronized dialogue. The 1.2.1 Windows build is unsigned. Screenshots use fictional episodes. The download workflow was tested with local fixtures. Live cloud sign-in and public downloads were not tested. [Validation notes](docs/RELEASE_VALIDATION.md)
+- **Limitations** — A filename match cannot guarantee synchronized dialogue. The 1.2.2 Windows build is unsigned. Screenshots use fictional episodes. The download workflow was tested with local fixtures. Live cloud sign-in and public downloads were not tested. [Validation notes](docs/RELEASE_VALIDATION.md)
 
 [User manual in Chinese](release/README.zh-CN.md) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/mason2237/YingXu/issues)
 

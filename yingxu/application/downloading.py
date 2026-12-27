@@ -3,12 +3,14 @@ from dataclasses import asdict
 from pathlib import Path
 
 from ..domain.errors import ProtocolError
+from ..domain.episode_packs import is_season_pack
 from ..domain.matching import episode_conflict
 from ..domain.review import path_key
 from ..domain.releases import parse_release
 from ..domain.models import SubtitlePhase, WorkflowError
 from ..ports.subtitle_artifacts import SubtitleArtifacts
-from .reviewing import ReviewData
+from .reviewing import ReviewData, episode
+from .subtitle_packs import pack_members, season_entries
 
 
 class Downloads:
@@ -237,7 +239,8 @@ class Downloads:
             if record['status']!='ready':raise ProtocolError('NOT_READY','该下载尚未准备好。')
             offset,limit=params.get('offset',0),params.get('limit',10)
             values=record['prepared']
-            return {'entries':[{'fileIndex':index,'name':value['name'],'quality':value.get('quality',{'status':'unchecked'})}
+            return {'entries':[{'fileIndex':index,'name':value['name'],'quality':value.get('quality',{'status':'unchecked'}),
+                                'available':self.artifacts.available_member(record,index) is not None}
                 for index,value in enumerate(values[offset:offset+limit],offset)],'total':len(values),'offset':offset}
         if action=='online.qualityResult':
             context=self.quality_jobs.get(params['jobId'])
@@ -295,16 +298,10 @@ class Downloads:
         if action == 'online.downloads':
             rows = self.artifacts.list()
             data = self.workspace.data
-            targets = {str(row.video): {'scanId':data.scan_id,'revision':data.revision,'rowId':data.rows[i]['rowId']}
-                       for i,row in enumerate(data.review.rows)} if data else {}
-            values = [{'artifactId': row['id'], 'name': row['filename'], 'videoName': Path(row['association']['video']).name,
-                       'target': targets.get(row['association']['video']) if row['association'].get('provider')!='transfer' else None,
-                       'status': row['status'], 'message': row['message'], 'imported': row['imported'],
-                       'canRecheck': self.can_recheck(row),
-                       'canResume': row['association'].get('provider')!='transfer' and not row.get('browserTransfer', row['blob']) and row['status'] == 'interrupted',
-                       'fileCount': len(row['prepared'])} for row in rows]
             offset, limit = params.get('offset', 0), params.get('limit', 10)
-            return {'rows': values[offset:offset+limit], 'total': len(values), 'offset': offset}
+            targets = {str(row.video): i for i,row in enumerate(data.review.rows)} if data else {}
+            values = [self.download_info(row, data, targets, params.get('rowId')) for row in rows[offset:offset+limit]]
+            return {'rows': values, 'total': len(rows), 'offset': offset}
         self.workspace.require_idle()
         if params.get('acknowledged') is not True:
             raise ProtocolError('CONFIRMATION_REQUIRED', '此操作需要明确确认。')
@@ -337,6 +334,30 @@ class Downloads:
             return self.match_download(params)
         raise ProtocolError('ACTION_UNAVAILABLE', '此下载操作未开放。')
 
+    def download_info(self, record, data, targets, selected):
+        origin = record['association']['video']
+        online = record['association'].get('provider') != 'transfer'
+        target = targets.get(origin) if online else None
+        pack = online and record['status'] == 'ready' and is_season_pack(record)
+        members = {}
+        if pack and data:
+            members = pack_members(data.review, record, self.artifacts)
+            requested = data.by_id.get(selected)
+            if requested in members:
+                target = requested
+            elif target not in members:
+                target = next(iter(members), None)
+        return {'artifactId': record['id'], 'name': record['filename'],
+                'videoName': data.review.videos[target].name if target is not None else Path(origin).name,
+                'target': {'scanId': data.scan_id, 'revision': data.revision, 'rowId': data.rows[target]['rowId']}
+                          if target is not None else None,
+                'seasonPack': pack, 'episodeCount': len(members),
+                'episodes': sorted(episode(data.review.videos[i]) for i in members)[:5],
+                'status': record['status'], 'message': record['message'], 'imported': record['imported'],
+                'canRecheck': self.can_recheck(record),
+                'canResume': online and not record.get('browserTransfer', record['blob']) and record['status'] == 'interrupted',
+                'fileCount': len(record['prepared'])}
+
     def match_download(self, params):
         """An explicit click selects a pending external subtitle, never a file operation."""
         ws = self.workspace
@@ -350,8 +371,7 @@ class Downloads:
         generation, session = self.discovery.generation, ws.session_id
         video = data.review.rows[index].video
 
-        def work(worker):
-            record = self.artifacts.get(identifier)
+        def original(review, record):
             association = record['association']
             if (association.get('provider') == 'transfer' or str(video) != association['video']
                     or asdict(ws.fs.file_mark(video)) != association.get('mark')):
@@ -359,7 +379,6 @@ class Downloads:
             paths = self.artifacts.prepared(identifier)
             if not paths:
                 raise ProtocolError('NOT_READY', '压缩包中没有可用的字幕。')
-            review = data.review.fork()
             row = review.rows[index]
             new_entries = []
             for path in paths:
@@ -383,12 +402,31 @@ class Downloads:
                     raise ProtocolError('MISMATCH','字幕的年份或季集与视频冲突，未关联。请核对影片或选择其他字幕。')
                 review.assign(index,path)
             assigned = any(match.source in paths for match in row.matches)
+            return {'choose': len(paths)>1 or not assigned, 'fileCount': len(paths)}
+
+        def work(worker):
+            record = self.artifacts.get(identifier)
+            review = data.review.fork()
+            if record['association'].get('provider') != 'transfer' and is_season_pack(record):
+                members = pack_members(review, record, self.artifacts, worker.stop.is_set, verify=True)
+                if index not in members:
+                    raise ProtocolError('MISMATCH', '暂存包中没有可核对的本集字幕，请重新选择。')
+                entries = season_entries(ws, review, record, members)
+                assigned = review.add_imports(entries) if entries else 0
+                paths = [p for p,_ in members[index]]
+                # A season action never replaces an existing selection or an embedded track.
+                current = any(m.source in paths for m in review.rows[index].matches)
+                result = {'choose': not current and (not assigned or len(paths) > 1),
+                          'episodeCount': len(members), 'assigned': assigned,
+                          'fileCount': sum(map(len, members.values()))}
+            else:
+                result = original(review, record)
             updated = ReviewData(review, data.register, scan_id=data.scan_id, revision=data.revision+1,
                                  warnings=data.scan_warnings, recognition=data.recognition)
-            return updated, ws.draft_capture(updated,worker.stop.is_set), assigned, len(paths)
+            return updated, ws.draft_capture(updated,worker.stop.is_set), result
 
         def complete(value):
-            updated, draft, assigned, count = value
+            updated, draft, result = value
             if ws.data is not data or self.discovery.generation != generation or ws.session_id != session:
                 raise ProtocolError('STALE_REVIEW','工作台已变化，暂存字幕保留。')
             ws.draft_publish(draft)
@@ -398,7 +436,7 @@ class Downloads:
             self.discovery.invalidate()
             ws.emit('review.changed')
             return {'rowId':params['rowId'], 'artifactId':identifier, 'scanId':updated.scan_id,
-                    'revision':updated.revision, 'choose':count>1 or not assigned, 'fileCount':count}
+                    'revision':updated.revision, **result}
         return ws.launch('match_download',work,complete,'正在核对下载的字幕和原视频…')
 
     @staticmethod
@@ -422,6 +460,12 @@ class Downloads:
                     raise ProtocolError('ALREADY_IMPORTED','请从下载中心重新选择文件加入工作台。')
                 if record['imported']:
                     raise ProtocolError('ALREADY_IMPORTED', '这份下载已导入；如需恢复整理，请使用历史记录。')
+                if is_season_pack(record):
+                    members = pack_members(data.review, record, self.artifacts, worker.stop.is_set, verify=True)
+                    if not members:
+                        raise ProtocolError('MISMATCH', '暂存包中没有可核对的本集字幕，请重新选择。')
+                    entries.extend(season_entries(self.workspace, data.review, record, members))
+                    continue
                 indices = [i for i, row in enumerate(data.review.rows) if str(row.video) == association['video']]
                 if len(indices) != 1 or asdict(self.workspace.fs.file_mark(Path(association['video']))) != association['mark']:
                     raise ProtocolError('STALE_REVIEW', '原视频不在本次扫描中或身份已变化，未自动关联。')

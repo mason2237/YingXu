@@ -63,6 +63,177 @@ class InboxTests(unittest.TestCase):
             state=self.client.call('app.state')
             if not state['busy']:break
         return accept['artifactId'],frame
+    def season(self, *, embedded=False, versions=False):
+        from tests.media_fixtures import mkv
+        other = self.root/'第二个目录'
+        other.mkdir()
+        second = other/'Atlas S01E02 Lodging 2160p WEB-DL.mkv'
+        tracks = [('eng','English',False)]*4 + [('cmn','Simplified',False), ('cmn','Traditional',False)]
+        tracks += [('fra','French',False)]*35 + [('yue','Traditional',False)]
+        mkv(second, tracks if embedded else [])
+        (other/'Other.S01E02.mkv').write_bytes(b'other series')
+        (other/'Atlas.S02E02.mkv').write_bytes(b'other season')
+        self.season_scan(other, embedded)
+        arm = self.arm(target=self.origin)
+        names = ['Atlas.S01E10.Extra.chs.srt', 'Atlas.S01E01.Pilot.chs.srt',
+                 'Atlas.S01E02.Lodging.1080p.WEBRip.chs.srt']
+        if versions:
+            names.append('Atlas.S01E02.Lodging.1080p.WEBRip.cht.srt')
+        identifier,_ = self.offer(arm, names=names)
+        return other, identifier
+
+    def season_scan(self, other, embedded=False):
+        self.client.feed({'type':'folder.drop','paths':[str(other),str(self.media)]})
+        self.client.call('embedded.configure',{'enabled':embedded,'language':'chinese'})
+        folder=self.client.call('app.state')['summary']['folderId']
+        self.client.job('scan.start',{'folderId':folder,'recursive':True,'move':False})
+        self.season_context()
+
+    def season_context(self):
+        summary=self.client.call('app.state')['summary']
+        self.context={'scanId':summary['scanId'],'revision':summary['revision']}
+        rows=self.client.call('review.query',self.context)['rows']
+        self.origin=next(r['rowId'] for r in rows if 'S01E001' in r['video']['name'])
+        self.second=next(r['rowId'] for r in rows if 'Lodging' in r['video']['name'])
+        return rows
+
+    def test_season_pack_routes_each_episode_across_folders_with_pending_review(self):
+        other,identifier = self.season()
+        card = self.client.call('online.downloads')['rows'][0]
+        self.assertEqual(card['episodes'], ['S01E01','S01E02'])
+        self.assertEqual(card['target']['rowId'], self.origin)
+        result = self.client.job('online.match', {**card['target'],'artifactId':identifier,'acknowledged':True})
+        self.assertEqual(result['assigned'],2)
+        self.assertFalse(result['choose'])
+        rows = self.season_context()
+        for r in rows:
+            context = {**self.context,'rowId':r['rowId']}
+            choices = self.client.job('review.candidates',context)['entries']
+            if r['rowId'] not in (self.origin,self.second):
+                self.assertEqual(choices,[])
+                self.assertEqual(r['state'],'未匹配')
+                continue
+            ep = 'S01E01' if r['rowId']==self.origin else 'S01E02'
+            self.assertEqual(r['state'],'需确认')
+            self.assertEqual(len(choices),1)
+            self.assertIn(ep, choices[0]['name'])
+            self.assertIn(ep, r['subtitles'][0]['name'])
+            self.assertEqual(Path(self.client.details(context)['subtitles'][0]['targetPath']).parent,
+                             self.media if r['rowId']==self.origin else other)
+        self.assertFalse(list(other.glob('*.srt'))+list(self.media.glob('*.srt')))
+        self.client.job('online.compactDownload',{'artifactId':identifier,'acknowledged':True})
+        self.assertEqual(self.client.job('preview.create',self.context)['pendingCount'],2)
+        self.assertLessEqual(self.client.max_bytes,8192)
+        next((self.profile/'subtitles'/identifier).rglob('*S01E02.*.srt')).write_bytes(b'changed')
+        with self.assertRaisesRegex(RuntimeError,'FILE_CHANGED|暂存字幕已变化'):
+            self.client.job('preview.create',self.context)
+        self.assertFalse(list(other.glob('*.srt'))+list(self.media.glob('*.srt')))
+
+    def test_cached_episode_survives_first_move_and_restart_without_original_video(self):
+        other,identifier = self.season(embedded=True)
+        first = next((self.profile/'subtitles'/identifier).rglob('*S01E01.*.srt'))
+        # Model a 1.2.1 receipt after E01 was moved. The rest are still valid.
+        self.client.job('online.import',{'artifactIds':[identifier],'acknowledged':True})
+        first.rename(self.media/'Atlas.S01E001.srt')
+        self.season_scan(other,True)
+        self.client.close()
+        self.client=Client(self.profile)
+        self.assertTrue(self.client.call('app.state')['draft']['restored'])
+        self.season_context()
+        ctx={**self.context,'rowId':self.second}
+        row=self.client.details(ctx)
+        self.assertTrue(row['embeddedSatisfied'])
+        self.assertEqual(row['embedded']['acceptedTrackIds'], ['track-5','track-6','track-42'])
+        self.assertEqual(row['importedCandidateCount'],1)
+        card=self.client.call('online.downloads')['rows'][0]
+        self.assertEqual(card['target']['rowId'],self.second)
+        self.assertEqual(card['episodes'],['S01E02'])
+        candidates=self.client.job('review.candidates',ctx)['entries']
+        self.assertEqual(len(candidates),1)
+        self.assertTrue(candidates[0]['sameEpisode'])
+        self.assertIn('S01E02',candidates[0]['name'])
+        self.client.job('review.assign',{**ctx,'subtitleId':candidates[0]['subtitleId']})
+        self.season_context()
+        row=self.client.details({**self.context,'rowId':self.second})
+        self.assertEqual(row['state'],'需确认')
+        self.assertTrue(row['embedded']['satisfied'])
+        self.assertEqual(len(row['subtitles']),1)
+        self.assertFalse(list(other.glob('*.srt')))
+        self.client.choose(other)
+        folder = self.client.call('app.state')['summary']['folderId']
+        self.client.job('scan.start',{'folderId':folder,'recursive':True,'move':False})
+        card=self.client.call('online.downloads')['rows'][0]
+        self.assertEqual(card['episodes'],['S01E02'])
+        result=self.client.job('online.match',{**card['target'],'artifactId':identifier,'acknowledged':True})
+        self.assertTrue(result['choose'])
+        self.assertEqual(result['assigned'],0)
+
+    def test_new_cache_can_be_selected_directly_and_cannot_be_spoofed(self):
+        other,identifier = self.season()
+        ctx={**self.context,'rowId':self.second}
+        choices=self.client.job('review.candidates',ctx)['entries']
+        self.assertEqual([c['episode'] for c in choices],['S01E02'])
+        selection={**ctx,'subtitleId':choices[0]['subtitleId']}
+        with self.assertRaises(RuntimeError):
+            self.client.job('review.assign',{**selection,'rowId':self.origin})
+        path=next((self.profile/'subtitles'/identifier).rglob('*S01E02.*.srt'))
+        path.write_bytes(b'changed')
+        with self.assertRaises(RuntimeError):
+            self.client.job('review.assign',selection)
+        self.assertFalse(self.client.call('online.downloads')['rows'][0]['imported'])
+        self.assertFalse(list(other.glob('*.srt')))
+        self.assertEqual(self.client.details(ctx)['matchCount'],0)
+
+    def test_legacy_draft_rechecks_tracks_and_only_reroutes_unassigned_members(self):
+        from yingxu.adapters.sqlite_checkpoint import SQLiteCheckpoints
+        other,identifier = self.season(embedded=True)
+        self.client.job('online.import', {'artifactIds':[identifier],'acknowledged':True})
+        self.season_context()
+        self.client.job('review.confirm',{**self.context,'rowId':self.origin})
+        self.client.close()
+        store = SQLiteCheckpoints(self.profile/'workspace.sqlite3')
+        try:
+            draft = store.load('workspace')
+            second = next(r for r in draft['rows'] if 'Lodging' in r['video'])
+            info = second['embedded']
+            info.update(satisfied=False, acceptedTrackIds=[])
+            for t in info['tracks']:
+                if 'zh' in t['families']:
+                    t.update(families=['other'],language=t['declaredLanguage'],script='')
+            original = next(i for i,r in enumerate(draft['rows']) if 'S01E001' in r['video'])
+            for entry in draft['imported']:
+                entry['metadata']={'artifactId':identifier,'rowIndex':original}
+            store.save('workspace',draft)
+        finally:
+            store.connection.close()
+        self.client = Client(self.profile)
+        self.season_context()
+        self.assertTrue(self.client.call('app.state')['draft']['restored'])
+        row=self.client.details({**self.context,'rowId':self.origin})
+        self.assertEqual(row['state'],'待整理')
+        self.assertTrue(row['subtitles'][0]['confirmed'])
+        self.assertIn('S01E01', row['subtitles'][0]['name'])
+        ctx={**self.context,'rowId':self.second}
+        details=self.client.details(ctx)
+        self.assertTrue(details['embeddedSatisfied'])
+        self.assertEqual(details['embedded']['acceptedTrackIds'],['track-5','track-6','track-42'])
+        self.assertEqual(details['importedCandidateCount'],1)
+        self.assertEqual(self.client.job('review.candidates',ctx)['entries'][0]['episode'],'S01E02')
+        self.assertFalse(list(other.glob('*.srt')))
+
+    def test_season_pack_does_not_choose_between_editions_or_duplicate_videos(self):
+        other,identifier = self.season(versions=True)
+        result=self.client.job('online.import',{'artifactIds':[identifier],'acknowledged':True})
+        self.assertEqual(result['assigned'],1)
+        self.season_context()
+        ctx={**self.context,'rowId':self.second}
+        self.assertEqual(len(self.client.job('review.candidates',ctx)['entries']),2)
+        self.assertEqual(self.client.details(ctx)['matchCount'],0)
+        (self.media/'Atlas.S01E02.1080p.mkv').write_bytes(b'other edition')
+        self.season_scan(other)
+        self.assertEqual(self.client.call('online.downloads')['rows'][0]['episodes'],['S01E01'])
+        self.assertEqual(self.client.job('review.candidates',{**self.context,'rowId':self.second})['entries'],[])
+
     def test_explicit_match_keeps_embedded_and_can_reuse_an_import_after_rescan(self):
         from tests.media_fixtures import mkv
         movie=mkv(self.media/'2026.2160p.AMZN.WEB-DL.DDP5.1.DV.HDR.H.265.mkv',

@@ -28,6 +28,36 @@ def decision(info, language='chinese'):
 
 
 class LanguageRules(unittest.TestCase):
+    def test_mandarin_and_cantonese_track_labels(self):
+        from yingxu.domain.media import refresh_embedded
+        info = metadata(('Mandarin', 'Simplified', 'No', 'UTF-8'),
+                        ('Mandarin', 'Traditional', 'No', 'UTF-8'),
+                        ('Cantonese (Hant)', 'Traditional', 'No', 'UTF-8'))
+        self.assertEqual(decision(info)['acceptedTrackIds'], ['track-1', 'track-2', 'track-3'])
+        self.assertEqual(decision(info, 'simplified')['acceptedTrackIds'], ['track-1'])
+        self.assertEqual(decision(info, 'traditional')['acceptedTrackIds'], ['track-2', 'track-3'])
+        self.assertFalse(decision(info, 'bilingual')['satisfied'])
+        for track in info['tracks']:
+            track.update(families=['other'], language=track['declaredLanguage'], script='')
+        legacy = decision(info)
+        self.assertFalse(legacy['satisfied'])
+        refreshed = refresh_embedded(legacy, {'enabled': True, 'language': 'chinese'})
+        self.assertEqual([t['language'] for t in refreshed['tracks']], ['简体中文', '繁体中文', '繁体中文'])
+        self.assertFalse(legacy['satisfied'])
+
+    def test_chinese_tags_keep_unknown_script_and_reject_incomplete_tracks(self):
+        for code, title, script in [('cmn_Hans_CN', '', 'simplified'), ('yue-Hant', '', 'traditional'),
+                                    ('zh_HK', '', 'traditional'), ('Mandarin (Hans)', '', 'simplified'),
+                                    ('und', '粤语 繁体', 'traditional')]:
+            with self.subTest(code=code):
+                self.assertTrue(decision(metadata((code, title, 'No', 'ASS')), script)['satisfied'])
+        for code, title, flag in [('cmn', 'English', 'No'), ('yue', 'Commentary', 'No'),
+                                  ('Mandarin', 'Simplified', 'Yes'), ('und', 'Traditional', 'No')]:
+            with self.subTest(code=code):
+                self.assertFalse(decision(metadata((code, title, flag, 'ASS')))['satisfied'])
+        self.assertFalse(decision(metadata(('yue', '', 'No', 'ASS')), 'traditional')['satisfied'])
+        self.assertFalse(decision(metadata(('cmn-Hans', 'Traditional', 'No', 'ASS')), 'simplified')['satisfied'])
+
     def test_chinese_passes_and_english_only_does_not(self):
         self.assertTrue(decision(metadata(('zh','简体中文','No','UTF-8')))['satisfied'])
         self.assertFalse(decision(metadata(('en','English','No','UTF-8')))['satisfied'])
@@ -121,6 +151,16 @@ class ReviewIntegration(unittest.TestCase):
 
 
 class ActualContainerReader(unittest.TestCase):
+    def test_42_tracks_with_mandarin_and_cantonese_via_reader(self):
+        tracks = [('eng','English',False)]*4 + [('cmn','Simplified',False), ('cmn','Traditional',False)]
+        tracks += [('fra','French',False)]*35 + [('yue','Traditional',False)]
+        video = mkv(self.root/'FortyTwo.S01E02.mkv', tracks)
+        with ProbeSession() as reader:
+            info = reader.probe(video)
+        self.assertEqual(len(info['tracks']), 42)
+        self.assertEqual(decision(info)['acceptedTrackIds'], ['track-5', 'track-6', 'track-42'])
+        self.assertFalse(decision(info, 'bilingual')['satisfied'])
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='embedded-container-',dir=ROOT/'work/test-results')
         self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)

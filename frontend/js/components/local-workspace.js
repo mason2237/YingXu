@@ -195,10 +195,14 @@ export class LocalWorkspace {
       throw Error('工作台内容已变化，请核对当前影片。');
     await this.inspectRow(result.rowId);
     if(this.store.details?.rowId!==result.rowId)throw Error('请重新选择这部影片核对字幕。');
+    if(result.episodeCount){
+      const note=result.assigned?'已按季集匹配 '+result.assigned+' 集，请核对后确认。':'保留已有字幕，可按集选择其他版本。';
+      this.toast(note,{tone:'success',cue:'match'});
+    }
     if(result.choose)await this.dialogs.candidates(result.artifactId);
     else{
       $('inspector-actions').querySelector('button')?.focus({preventScroll:true});
-      this.toast('已选中下载的字幕，请核对后预览。',{tone:'success',cue:'match'});
+      if(!result.episodeCount)this.toast('已选中下载的字幕，请核对后预览。',{tone:'success',cue:'match'});
     }
   }
   async openSubtitles(rowId) {

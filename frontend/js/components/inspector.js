@@ -47,14 +47,22 @@ export function renderInspector(host, row, {mutate, candidates, copy, reveal, on
   let embedded;
   if (row.embedded?.status) {
     embedded = el('details','detail-section embedded-details');
-    const tracks=row.embedded.tracks;
+    const accepted=new Set(row.embedded.acceptedTrackIds);
+    const tracks=[...row.embedded.tracks].sort((a,b)=>Number(accepted.has(b.trackId))-Number(accepted.has(a.trackId)));
+    if(row.embeddedSatisfied){
+      const languages=[...new Set(tracks.filter(t=>accepted.has(t.trackId)).map(t=>t.language))];
+      const line=el('div','embedded-summary');
+      line.append(iconNode('check'),el('span','','视频内字幕'),...languages.slice(0,3).map(label=>el('strong','',label)));
+      header.append(line);
+    }
     embedded.append(el('summary','',`视频内字幕${tracks.length ? ` · ${tracks.length} 轨` : ''}${row.embeddedSatisfied?' · 语言符合':''}`));
     embedded.open=!tracks.length&&!row.subtitles.length&&!row.importedCandidateCount;
     embedded.append(el('p','subtle-text',row.embeddedSatisfied ? '内嵌字幕符合语言要求，也可以另选外挂字幕。' : row.embedded.ignored ? '当前使用外挂字幕，原有轨道已保留。' : row.embedded.reason));
     for (const track of row.embedded.tracks) {
       const card = el('article','subtitle-detail embedded-track');
       const heading = el('header');heading.append(language(track.language),el('span','',row.embedded.acceptedTrackIds.includes(track.trackId) ? '语言符合' : track.ambiguous ? '标注冲突' : '未按此轨通过'));
-      card.append(heading,el('p','',track.title || `${track.language} · ${track.codec}`),el('small','subtle-text',[track.codec,track.kind === 'bitmap' ? '图片字幕' : '文字字幕',track.default ? '默认轨' : '',track.forced ? '强制/片段' : '',track.commentary ? '评论字幕' : '',track.languageSource.includes('title') ? '语言参考轨道标题' : ''].filter(Boolean).join(' · ')));
+      const original=[track.declaredLanguage,track.title].filter(Boolean).join(' / ');
+      card.append(heading,el('p','',original || track.language),el('small','subtle-text',[track.codec,track.kind === 'bitmap' ? '图片字幕' : '文字字幕',track.default ? '默认轨' : '',track.forced ? '强制/片段' : '',track.commentary ? '评论字幕' : '',track.languageSource.includes('title') ? '语言参考轨道标题' : ''].filter(Boolean).join(' · ')));
       embedded.append(card);
     }
     embedded.append(el('small','subtle-text',`当前要求：${row.embedded.policyLabel} · 可在扫描选项中调整`));

@@ -22,9 +22,12 @@ def clean(value, limit=256):
 
 
 def _families(value):
-    value = value.casefold()
+    # MediaInfo expands cmn and yue to "Mandarin" and "Cantonese".
+    # Some containers keep the BCP 47 tag, or use underscores instead.
+    value = value.casefold().replace('_', '-')
     groups = {
-        "zh": r"\b(?:zh(?:-[a-z]+)?|zho|chi|chinese|chs|cht)\b|中文|简体|繁体|簡體|繁體|简中|簡中|繁中",
+        "zh": (r"\b(?:zh|zho|chi|chinese|chs|cht|cmn|yue|mandarin|cantonese)\b"
+               r"|中文|汉语|漢語|简体|繁体|簡體|繁體|简中|簡中|繁中|普通话|普通話|国语|國語|粤语|粵語|广东话|廣東話"),
         "en": r"\b(?:en(?:-[a-z]+)?|eng|english)\b|英语|英語",
         "ja": r"\b(?:ja|jpn|japanese)\b|日语|日語",
         "ko": r"\b(?:ko|kor|korean)\b|韩语|韓語",
@@ -32,12 +35,11 @@ def _families(value):
     return {key for key, pattern in groups.items() if re.search(pattern, value)}
 
 
-def track_info(track, number):
-    raw, title = clean(track.language, 80), clean(track.title)
+def _language_info(raw, title):
     declared, named = _families(raw), _families(title)
     if not declared and raw and raw.casefold() not in {"und", "undefined", "unknown"}:
         declared = {"other"}
-    bilingual = bool(re.search(r"中英|简英|繁英|簡英|(?:chs|cht|chinese|中文|简中|繁中)\W{0,8}(?:eng|english|英文|英语)|(?:eng|english|英文|英语)\W{0,8}(?:chs|cht|chinese|中文|简中|繁中)", title, re.I))
+    bilingual = bool(re.search(r"中英|简英|繁英|簡英|(?:chs|cht|chinese|mandarin|cantonese|中文|简中|繁中)\W{0,8}(?:eng|english|英文|英语)|(?:eng|english|英文|英语)\W{0,8}(?:chs|cht|chinese|mandarin|cantonese|中文|简中|繁中)", title, re.I))
     if bilingual: named |= {"zh", "en"}
     ambiguous = bool(declared and named and declared.isdisjoint(named))
     families = set() if ambiguous else declared or named
@@ -45,24 +47,38 @@ def track_info(track, number):
         families |= {"zh", "en"}
     script = ""
     if "zh" in families:
-        simplified = bool(re.search(r"zh-(?:cn|sg|hans)|简体|簡體|简中|簡中|简英|簡英|\bchs\b|\bsc\b|\bsimplified\b", raw+" "+title, re.I))
-        traditional = bool(re.search(r"zh-(?:tw|hk|mo|hant)|繁体|繁體|繁中|繁英|\bcht\b|\btc\b|\btraditional\b", raw+" "+title, re.I))
+        tags = (raw+" "+title).replace('_', '-')
+        simplified = bool(re.search(r"\b(?:zh|cmn|yue)-(?:cn|sg)\b|简体|簡體|简中|簡中|简英|簡英|\b(?:chs|sc|hans|simplified)\b", tags, re.I))
+        traditional = bool(re.search(r"\b(?:zh|cmn|yue)-(?:tw|hk|mo)\b|繁体|繁體|繁中|繁英|\b(?:cht|tc|hant|traditional)\b", tags, re.I))
         script = "simplified" if simplified and not traditional else "traditional" if traditional and not simplified else ""
     labels = {"zh": "简体中文" if script == "simplified" else "繁体中文" if script == "traditional" else "中文",
               "en": "英语", "ja": "日语", "ko": "韩语"}
     label = "中英双语" if {"zh", "en"} <= families else " / ".join(labels.get(key, raw) for key in sorted(families))
     if not label:
         label = "语言标注冲突" if ambiguous else raw if raw and raw.casefold() not in {"und", "undefined", "unknown"} else "语言未标注"
+    return {"language": label, "declaredLanguage": raw, "families": sorted(families), "script": script,
+            "ambiguous": ambiguous, "languageSource": "metadata+title" if declared and bilingual and not {"zh","en"} <= declared else "metadata" if declared else "title" if families else "unknown"}
+
+
+def refresh_embedded(info, options):
+    """Reassess stored labels, keeping original track flags and manual choices."""
+    if not info or info.get("status") != "ok" or not options.get("enabled"):
+        return info
+    tracks = [{**track, **_language_info(clean(track["declaredLanguage"], 80), clean(track.get("title")))}
+              if "declaredLanguage" in track else track for track in info.get("tracks", [])]
+    return assess({**info, "tracks": tracks}, options)
+
+
+def track_info(track, number):
+    raw, title = clean(track.language, 80), clean(track.title)
     codec = clean(track.format or track.codec_id, 80) or "未知格式"
     yes = lambda value: clean(value).casefold() in {"yes", "true", "1"}
     forced = yes(track.forced) or bool(re.search(r"\bforced\b|强制|強制|(?:仅|僅).{0,3}(?:歌曲|对白|對白)|signs?\s*(?:&|and|/)\s*songs?", title, re.I))
     commentary = bool(re.search(r"\bcommentary\b|导演.{0,2}(?:评论|解说)|導演.{0,2}(?:評論|解說)", title, re.I))
     sdh = bool(re.search(r"\b(?:sdh|hearing impaired)\b|听障|聽障",title,re.I))
-    return {"trackId": f"track-{number}", "title": title, "language": label,
-            "declaredLanguage": raw, "families": sorted(families), "script": script,
+    return {"trackId": f"track-{number}", "title": title, **_language_info(raw, title),
             "codec": codec, "kind": "bitmap" if re.search(r"pgs|vobsub|dvb|rle", codec, re.I) else "text",
-            "default": yes(track.default), "forced": forced, "commentary": commentary, "sdh": sdh,
-            "ambiguous": ambiguous, "languageSource": "metadata+title" if declared and bilingual and not {"zh","en"} <= declared else "metadata" if declared else "title" if families else "unknown"}
+            "default": yes(track.default), "forced": forced, "commentary": commentary, "sdh": sdh}
 
 
 def assess(info, options):

@@ -149,8 +149,11 @@ export function mountCache(adapter){
     only=focus;
     returnTo=document.activeElement;
     const target=focus||(document.body.dataset.page==='downloads'?'torrent':'subtitles');
-    $('open').title='打开'+items.get(target).name+'目录';
-    $('open').onclick=()=>folder(target,$('open'));
+    const inbox=target==='subtitles'&&document.getElementById('subtitle-inbox');
+    const browse=inbox&&!inbox.disabled&&!inbox.hidden;
+    $('open').replaceChildren(iconNode(browse?'inbox':'folder'),document.createTextNode(browse?'查看已下载字幕':'打开缓存目录'));
+    $('open').title=browse?'按片名和集号查看下载暂存':'打开'+items.get(target).name+'目录';
+    $('open').onclick=browse?()=>{panel.close();inbox.click();}:()=>folder(target,$('open'));
     panel.showModal();notify();$('close').focus();inspect();
     revealRows($('list'),'.cache-row');
   }

@@ -10,9 +10,9 @@ from uuid import uuid4
 
 from ..domain.errors import ProtocolError
 from .http_transfer import transfer, digest
-from .legacy_operations import file_mark
+from .legacy_operations import file_mark, StalePlan
 from .subtitle_downloads import safe_filename, inspect_download, download_limit, MAX_DOWNLOAD_BYTES, same_origin_blob
-from .subtitle_imports import MAX_EXPANDED_BYTES, prepare_download, private_path
+from .subtitle_imports import MAX_EXPANDED_BYTES, SUBTITLES, prepare_download, private_path
 from .subtitle_sites.websites import website_for
 from .subtitle_sites.zimuku import public_https, source_url
 from .subtitle_reader import LocalSubtitleReader
@@ -269,6 +269,29 @@ class LocalSubtitleArtifacts:
                 raise ValueError('已验证的字幕发生变化，请重新下载。')
             values.append(path)
         return values
+
+    def available_member(self, record, index, *, verify=False):
+        """A previous move can consume one episode without invalidating its siblings."""
+        # Cleanup may mark the pack compacted but retain an active draft's files.
+        if (record['status'] not in ('ready', 'compacted') or type(index) is not int
+                or not 0 <= index < len(record['prepared'])):
+            return None
+        item = record['prepared'][index]
+        try:
+            folder = self.directory(record['id'])
+            relative = Path(item['relative'])
+            if (relative.is_absolute() or len(relative.parts) != 3
+                    or not relative.parts[0].startswith('prepared-') or not relative.parts[1].isdecimal()
+                    or relative.name != safe_filename(item['name']) or relative.suffix.lower() not in SUBTITLES):
+                return None
+            path = private_path(folder / relative, folder)
+            if asdict(file_mark(path)) != item['mark']:
+                return None
+            if verify and (digest(path) != item['digest'] or asdict(file_mark(path)) != item['mark']):
+                return None
+            return path
+        except (OSError, StalePlan, ValueError, KeyError, TypeError):
+            return None
 
     def prepared_for_quality(self, identifier, index):
         """Authorize one cached snapshot without hashing every other member."""
